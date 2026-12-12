@@ -76,16 +76,20 @@ export async function uploadAndExtract(
       const errPayload = await apiRes.json().catch(() => ({}));
       const errorObj = errPayload.error || errPayload;
       const msg = errorObj.message || errorObj.error || `HTTP ${apiRes.status}`;
-      throw new Error(msg);
+      const err = new Error(msg) as Error & { status?: number; code?: string };
+      err.status = apiRes.status;
+      err.code = errorObj.code;
+      throw err;
     }
   } catch (e: any) {
-    // If it's a 402 or 429 limit error, throw immediately so UI shows Upgrade Modal
+    // Never mask real server/plan/validation HTTP errors with the client-side demo stub
     const msg = e.message || String(e);
     if (
+      e.status ||
+      e.code ||
       msg.includes("FREE_TIER") ||
       msg.includes("Free plan") ||
-      msg.includes("limit reached") ||
-      msg.includes("Rate limit") ||
+      msg.includes("limit") ||
       msg.includes("402") ||
       msg.includes("429")
     ) {

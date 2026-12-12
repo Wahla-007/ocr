@@ -25,6 +25,7 @@ export default function PlaygroundPage() {
 
   // Pipeline Execution State
   const [isProcessing, setIsProcessing] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [outputFormat, setOutputFormat] = useState<"json" | "markdown" | "text">("json");
   const [creditsBalance, setCreditsBalance] = useState(10);
   const [itemsProcessed, setItemsProcessed] = useState(1);
@@ -50,6 +51,7 @@ export default function PlaygroundPage() {
 
     // 2. Clear old test preview demo result immediately: only show loader!
     setIsProcessing(true);
+    setErrorMessage(null);
     setResult(null);
     setUploadedPreviewUrl(null);
     setSelectedFieldKey(null);
@@ -73,11 +75,12 @@ export default function PlaygroundPage() {
       setCreditsBalance((c) => Math.max(0, c - (extracted.credits_charged || 2)));
       setItemsProcessed((p) => p + 1);
     } catch (err: any) {
-      console.warn("Extraction pipeline fallback:", err);
-      // Fallback
-      const fallbackSample = SAMPLE_DOCUMENTS[0].result;
-      setResult(fallbackSample as any);
-      if (localObjUrl) setUploadedPreviewUrl(localObjUrl);
+      if (localObjUrl) {
+        URL.revokeObjectURL(localObjUrl);
+      }
+      setIsUploadedDoc(false);
+      setErrorMessage(err?.message || "Document extraction failed.");
+      setResult(SAMPLE_DOCUMENTS[0].result as any);
     } finally {
       setIsProcessing(false);
     }
@@ -86,6 +89,7 @@ export default function PlaygroundPage() {
   // Handle demo specimen selection (only active before an upload is given)
   const handleSampleSelected = (sample: any) => {
     setIsUploadedDoc(false);
+    setErrorMessage(null);
     setActiveSampleId(sample.id);
     setActiveFileName(sample.fileName || sample.title);
     setIsProcessing(true);
@@ -115,6 +119,26 @@ export default function PlaygroundPage() {
       />
 
       <main className="flex-1 w-full max-w-[1600px] mx-auto p-2 sm:p-2.5 space-y-2 flex flex-col h-[calc(100vh-56px)] min-h-0 overflow-hidden">
+        {errorMessage && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-[6px] border border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300 text-xs font-mono shrink-0"
+          >
+            <span className="truncate">{errorMessage}</span>
+            <div className="flex items-center gap-3 shrink-0">
+              <Link href="/pricing" className="underline font-semibold hover:opacity-80">
+                Upgrade Plan
+              </Link>
+              <button
+                type="button"
+                onClick={() => setErrorMessage(null)}
+                className="opacity-70 hover:opacity-100"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
         {isProcessing ? (
           /* State 1: Processing / Extracting -> Only the smooth scanning loader is shown */
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
