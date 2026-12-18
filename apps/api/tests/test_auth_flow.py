@@ -240,3 +240,118 @@ async def test_forgot_and_reset_password_flow():
             headers={"X-Requested-With": "XMLHttpRequest"},
         )
         assert login_old.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_verify_email_automatically_creates_session_and_logs_in(monkeypatch):
+    from app.services.email import EmailService
+
+    captured_tokens: list[str] = []
+
+    async def fake_send_verification(email: str, raw_token: str) -> bool:
+        captured_tokens.append(raw_token)
+        return True
+
+    monkeypatch.setattr(EmailService, "send_verification_email", fake_send_verification)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        email = "autologin@example.com"
+        signup_resp = await client.post(
+            "/v1/auth/signup",
+            json={"email": email, "password": VALID_PASSWORD},
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        assert signup_resp.status_code == 200
+        assert len(captured_tokens) == 1
+        raw_token = captured_tokens[0]
+
+        # Confirm email via POST /v1/auth/verify-email -> verifies and logs user in immediately
+        verify_resp = await client.post(
+            "/v1/auth/verify-email",
+            json={"token": raw_token},
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        assert verify_resp.status_code == 200
+        body = verify_resp.json()
+        assert body["status"] == "success"
+        assert body["user"]["email"] == email
+        assert body["user"]["email_verified"] is True
+
+        # Session + CSRF cookies issued immediately without separate /login call
+        assert "openocr_session" in client.cookies or "__Host-openocr_session" in client.cookies
+        assert "openocr_csrf" in client.cookies
+
+        # Authenticated endpoints work immediately
+        me_resp = await client.get("/v1/auth/me")
+        assert me_resp.status_code == 200
+        assert me_resp.json()["email"] == email
+
+        sessions_resp = await client.get("/v1/auth/sessions")
+        assert sessions_resp.status_code == 200
+        assert len(sessions_resp.json()) == 1
+        assert sessions_resp.json()[0]["is_current"] is True
+
+        # Token remains single-use
+        reuse_resp = await client.post(
+            "/v1/auth/verify-email",
+            json={"token": raw_token},
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        assert reuse_resp.status_code == 400
+
+        # Manual logout and separate self-login still work normally
+        logout_resp = await client.post(
+            "/v1/auth/logout",
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        assert logout_resp.status_code == 200
+        assert (await client.get("/v1/auth/me")).status_code == 401
+
+        login_resp = await client.post(
+            "/v1/auth/login",
+            json={"email": email, "password": VALID_PASSWORD},
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        assert login_resp.status_code == 200
+        assert (await client.get("/v1/auth/me")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_verify_email_rejects_inactive_user(monkeypatch):
+    from app.services.email import EmailService
+
+    captured_tokens: list[str] = []
+
+    async def fake_send_verification(email: str, raw_token: str) -> bool:
+        captured_tokens.append(raw_token)
+        return True
+
+    monkeypatch.setattr(EmailService, "send_verification_email", fake_send_verification)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        email = "disabled_verify@example.com"
+        await client.post(
+            "/v1/auth/signup",
+            json={"email": email, "password": VALID_PASSWORD},
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        raw_token = captured_tokens[0]
+
+        db_factory = app.dependency_overrides[get_db]
+        async for session in db_factory():
+            res = await session.execute(select(User).where(User.email == email))
+            user = res.scalar_one()
+            user.is_active = False
+            await session.commit()
+
+        verify_resp = await client.post(
+            "/v1/auth/verify-email",
+            json={"token": raw_token},
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        assert verify_resp.status_code == 403
+        assert verify_resp.json()["error"]["code"] == "ACCOUNT_DISABLED"
+        assert "openocr_session" not in client.cookies
+        assert "__Host-openocr_session" not in client.cookies

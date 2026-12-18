@@ -1,5 +1,6 @@
 """Billing, Payments, and Safepay Webhook API Endpoints (OWASP ASVS L2 / PCI DSS SAQ-A)."""
 
+import hmac
 import logging
 
 from app.api.v1.auth import get_current_user
@@ -8,7 +9,7 @@ from app.billing.ledger import get_user_credit_balance
 from app.billing.providers import get_payment_provider
 from app.billing.service import BillingService
 from app.config import settings
-from app.db.models import User
+from app.db.models import UsageLedger, User
 from app.db.session import get_db
 from app.schemas.billing import (
     AdminRefundRequest,
@@ -17,11 +18,16 @@ from app.schemas.billing import (
     CatalogListResponse,
     CheckoutRequest,
     CheckoutResponse,
+    ConsumeCreditsRequest,
+    ConsumeCreditsResponse,
     InvoiceResponse,
+    LedgerEntryResponse,
+    LedgerListResponse,
     OrderResponse,
     SubscriptionResponse,
 )
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger("openocr.billing.api")
@@ -35,16 +41,16 @@ async def get_billing_status(
     db: AsyncSession = Depends(get_db),
 ):
     """Returns billing status, credit balance, and active subscription for the authenticated user."""
+    credit_balance = await get_user_credit_balance(db, user.id) if user else 0
     if not settings.BILLING_ENABLED:
         return BillingStatusResponse(
             billing_enabled=False,
             provider="disabled",
             user_plan=user.plan if user else "free",
-            credit_balance=0,
+            credit_balance=credit_balance,
             subscription=None,
         )
 
-    credit_balance = await get_user_credit_balance(db, user.id) if user else 0
     sub = await BillingService.get_user_subscription(db, user.id) if user else None
     sub_resp = None
     if sub:
@@ -363,3 +369,96 @@ async def admin_refund(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"code": "REFUND_ERROR", "message": str(e)},
         ) from None
+
+
+@router.get("/ledger", response_model=LedgerListResponse)
+async def get_ledger_entries(
+    limit: int = Query(50, ge=1, le=200),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns chronological credit grants and usage entries for the authenticated user."""
+    stmt = (
+        select(UsageLedger)
+        .where(UsageLedger.user_id == user.id)
+        .order_by(UsageLedger.created_at.asc(), UsageLedger.id.asc())
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+
+    running_balance = 0
+    enriched: list[LedgerEntryResponse] = []
+    for row in rows:
+        delta = -row.credits
+        running_balance += delta
+        enriched.append(
+            LedgerEntryResponse(
+                id=row.id,
+                created_at=row.created_at,
+                entry_type=row.entry_type,
+                reason=row.reason,
+                delta=delta,
+                balance_after=running_balance,
+                pages=row.pages,
+                job_id=row.job_id,
+                order_id=row.order_id,
+            )
+        )
+
+    enriched.reverse()
+    return LedgerListResponse(
+        credit_balance=running_balance,
+        entries=enriched[:limit],
+    )
+
+
+@router.post("/consume", response_model=ConsumeCreditsResponse)
+async def consume_credits(
+    payload: ConsumeCreditsRequest,
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Server-to-server endpoint for deducting playground extraction credits from usage_ledger."""
+    expected_secret = settings.API_SECRET_KEY
+    if (
+        not expected_secret
+        or not x_internal_secret
+        or not hmac.compare_digest(x_internal_secret, expected_secret)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "FORBIDDEN", "message": "Invalid internal service credential."},
+        )
+
+    await db.execute(select(User).where(User.id == user.id).with_for_update())
+    current_balance = await get_user_credit_balance(db, user.id)
+    if current_balance < payload.pages:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "INSUFFICIENT_CREDITS",
+                "message": f"Insufficient credits: {current_balance} available, {payload.pages} required.",
+                "credit_balance": current_balance,
+                "required": payload.pages,
+            },
+        )
+
+    clean_name = (payload.filename or "").strip()
+    reason = f"Document extraction ({clean_name[:80]})" if clean_name else "document_extraction"
+    entry = UsageLedger(
+        user_id=user.id,
+        credits=payload.pages,
+        entry_type="usage",
+        reason=reason,
+        pages=payload.pages,
+    )
+    db.add(entry)
+    await db.commit()
+    await db.refresh(entry)
+
+    new_balance = await get_user_credit_balance(db, user.id)
+    return ConsumeCreditsResponse(
+        charged=payload.pages,
+        credit_balance=new_balance,
+        entry_id=entry.id,
+    )

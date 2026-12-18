@@ -60,6 +60,23 @@ export interface BillingStatus {
   subscription: SubscriptionData | null;
 }
 
+export interface LedgerEntryData {
+  id: string;
+  created_at: string;
+  entry_type: string;
+  reason: string;
+  delta: number;
+  balance_after: number;
+  pages: number;
+  job_id?: string | null;
+  order_id?: string | null;
+}
+
+export interface LedgerListData {
+  credit_balance: number;
+  entries: LedgerEntryData[];
+}
+
 export interface CheckoutResult {
   order_id: string;
   checkout_url: string;
@@ -113,5 +130,11 @@ export const billingApi = {
 
   async getInvoices(): Promise<InvoiceData[]> {
     return authFetch("/v1/billing/invoices", { method: "GET" });
+  },
+
+  async getLedger(limit = 50): Promise<LedgerListData> {
+    return authFetch(`/v1/billing/ledger?limit=${encodeURIComponent(String(limit))}`, {
+      method: "GET",
+    });
   },
 };

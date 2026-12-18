@@ -2,8 +2,9 @@
 
 from datetime import timedelta
 
+from app.billing.ledger import get_user_credit_balance
 from app.config import settings
-from app.db.models import OneTimeToken, User, ensure_utc, utc_now
+from app.db.models import OneTimeToken, UsageLedger, User, ensure_utc, utc_now
 from app.db.models import Session as DbSession
 from app.db.session import get_db
 from app.logging import logger
@@ -19,6 +20,7 @@ from app.schemas.auth import (
     SignupRequest,
     SignupResponse,
     VerifyEmailRequest,
+    VerifyEmailResponse,
 )
 from app.security.cookies import (
     clear_session_cookie,
@@ -47,6 +49,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 SESSION_IDLE_TIMEOUT = timedelta(hours=2)
+
+
+async def _build_auth_user_response(db: AsyncSession, user: User) -> AuthUserResponse:
+    """Builds the canonical authenticated user payload with real DB credit balance."""
+    is_admin = (
+        user.email.lower() == getattr(settings, "ADMIN_EMAIL", "admin@openocr.org").strip().lower()
+        or user.plan.lower() == "admin"
+    )
+    credit_balance = await get_user_credit_balance(db, user.id)
+    return AuthUserResponse(
+        id=user.id,
+        email=user.email,
+        plan=user.plan,
+        email_verified=bool(user.email_verified_at),
+        is_admin=is_admin,
+        third_party_processing_allowed=user.third_party_processing_allowed,
+        credit_balance=credit_balance,
+        created_at=user.created_at,
+        last_login_at=user.last_login_at,
+    )
 SESSION_DEFAULT_LIFETIME = timedelta(hours=24)
 SESSION_REMEMBER_LIFETIME = timedelta(days=14)
 LOCKOUT_DURATION = timedelta(minutes=15)
@@ -258,6 +280,18 @@ async def signup(
         expires_at=utc_now() + timedelta(hours=24),
     )
     db.add(verify_token_entry)
+
+    # Grant 10 starter credits once upon account creation so Header, Playground, and Billing agree.
+    starter_credits = 10
+    db.add(
+        UsageLedger(
+            user_id=new_user.id,
+            credits=-starter_credits,
+            entry_type="signup_grant",
+            reason="Starter credits on signup",
+            pages=starter_credits,
+        )
+    )
     await db.commit()
 
     # 8. Send Verification Email
@@ -270,16 +304,68 @@ async def signup(
     return SignupResponse()
 
 
-@router.post("/verify-email", response_model=GenericSuccessResponse)
+async def _issue_auth_session(
+    *,
+    user: User,
+    request: Request,
+    response: Response,
+    db: AsyncSession,
+    remember_me: bool = False,
+) -> AuthUserResponse:
+    """Creates a persisted session row and sets hardened session + CSRF cookies."""
+    now = utc_now()
+    client_ip = request.client.host if request.client else None
+    user_agent = request.headers.get("user-agent", "")[:500]
+
+    user.failed_login_count = 0
+    user.locked_until = None
+    user.last_login_at = now
+
+    raw_session_token = generate_secure_token(32)
+    session_hash = hash_token(raw_session_token)
+
+    lifetime = SESSION_REMEMBER_LIFETIME if remember_me else SESSION_DEFAULT_LIFETIME
+    expires_at = now + lifetime
+
+    db_session = DbSession(
+        session_hash=session_hash,
+        user_id=user.id,
+        ip_address=client_ip,
+        user_agent=user_agent,
+        expires_at=expires_at,
+        created_at=now,
+        last_seen_at=now,
+    )
+    db.add(db_session)
+    await db.commit()
+
+    is_https = request.url.scheme == "https" or settings.is_production
+    set_session_cookie(
+        response=response,
+        session_token=raw_session_token,
+        max_age_seconds=int(lifetime.total_seconds()),
+        is_secure=is_https,
+    )
+
+    csrf_token = generate_secure_token(24)
+    set_csrf_cookie(response=response, csrf_token=csrf_token, is_secure=is_https)
+
+    return await _build_auth_user_response(db, user)
+
+
+@router.post("/verify-email", response_model=VerifyEmailResponse)
 async def verify_email(
     payload: VerifyEmailRequest,
+    request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Validates single-use email verification token:
-    - Constant-time comparison
+    Validates single-use email verification token and immediately creates an authenticated session:
     - Single-use consumption
     - Expiration verification (24h)
+    - Active account verification
+    - Automatic session creation and hardened HttpOnly cookie issuance
     """
     token_hash = hash_token(payload.token)
     stmt = select(OneTimeToken).where(
@@ -300,21 +386,35 @@ async def verify_email(
             },
         )
 
-    # Mark token used
-    now = utc_now()
-    token_obj.used_at = now
-
-    # Mark user verified
     user_stmt = select(User).where(User.id == token_obj.user_id)
     user_res = await db.execute(user_stmt)
     user = user_res.scalar_one()
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "ACCOUNT_DISABLED", "message": "Account has been deactivated."},
+        )
+
+    now = utc_now()
+    token_obj.used_at = now
     user.email_verified_at = now
 
-    await db.commit()
+    auth_user = await _issue_auth_session(
+        user=user,
+        request=request,
+        response=response,
+        db=db,
+        remember_me=False,
+    )
 
-    logger.info(f"Email verified for user_id={user.id} ({mask_email(user.email)})")
-    return GenericSuccessResponse(
-        message="Email address verified successfully. You may now log in."
+    logger.info(
+        f"Email verified and session issued for user_id={user.id} ({mask_email(user.email)})",
+        extra={"user_id": user.id, "action": "verify_and_login_success"},
+    )
+    return VerifyEmailResponse(
+        message="Email address verified successfully. You are now signed in.",
+        user=auth_user,
     )
 
 
@@ -385,7 +485,6 @@ async def login(
     - Hardened HttpOnly SameSite=Lax cookie issuance
     """
     client_ip = request.client.host if request.client else None
-    user_agent = request.headers.get("user-agent", "")[:500]
 
     # Honeypot detection
     if payload.honeypot:
@@ -474,66 +573,25 @@ async def login(
             },
         )
 
-    # Reset failure tracking & update last login
-    user.failed_login_count = 0
-    user.locked_until = None
-    user.last_login_at = now
-
     # Transparent rehash if Argon2id parameters changed
     if needs_rehash:
         user.password_hash = hash_password(payload.password)
 
     # Create new session (Session Fixation Prevention: new token on every login)
-    raw_session_token = generate_secure_token(32)
-    session_hash = hash_token(raw_session_token)
-
-    lifetime = SESSION_REMEMBER_LIFETIME if payload.remember_me else SESSION_DEFAULT_LIFETIME
-    expires_at = now + lifetime
-
-    db_session = DbSession(
-        session_hash=session_hash,
-        user_id=user.id,
-        ip_address=client_ip,
-        user_agent=user_agent,
-        expires_at=expires_at,
-        created_at=now,
-        last_seen_at=now,
-    )
-    db.add(db_session)
-    await db.commit()
-
-    # Set hardened session cookie
-    is_https = request.url.scheme == "https" or settings.is_production
-    set_session_cookie(
+    auth_user = await _issue_auth_session(
+        user=user,
+        request=request,
         response=response,
-        session_token=raw_session_token,
-        max_age_seconds=int(lifetime.total_seconds()),
-        is_secure=is_https,
+        db=db,
+        remember_me=payload.remember_me,
     )
-
-    # Set double-submit CSRF cookie
-    csrf_token = generate_secure_token(24)
-    set_csrf_cookie(response=response, csrf_token=csrf_token, is_secure=is_https)
 
     logger.info(
         f"User logged in: user_id={user.id} ({mask_email(user.email)}) from IP {client_ip}",
         extra={"user_id": user.id, "action": "login_success"},
     )
 
-    is_admin = (
-        user.email.lower() == getattr(settings, "ADMIN_EMAIL", "admin@openocr.org").strip().lower()
-        or user.plan.lower() == "admin"
-    )
-
-    return AuthUserResponse(
-        id=user.id,
-        email=user.email,
-        plan=user.plan,
-        email_verified=bool(user.email_verified_at),
-        is_admin=is_admin,
-        created_at=user.created_at,
-        last_login_at=user.last_login_at,
-    )
+    return auth_user
 
 
 @router.post("/logout", response_model=GenericSuccessResponse)
@@ -562,23 +620,11 @@ async def logout(
 @router.get("/me", response_model=AuthUserResponse)
 async def get_me(
     user_and_session: tuple[User, DbSession] = Depends(get_current_user_and_session),
+    db: AsyncSession = Depends(get_db),
 ):
     """Fetches details of the currently authenticated user."""
     user, _ = user_and_session
-    is_admin = (
-        user.email.lower() == getattr(settings, "ADMIN_EMAIL", "admin@openocr.org").strip().lower()
-        or user.plan.lower() == "admin"
-    )
-    return AuthUserResponse(
-        id=user.id,
-        email=user.email,
-        plan=user.plan,
-        email_verified=bool(user.email_verified_at),
-        is_admin=is_admin,
-        third_party_processing_allowed=user.third_party_processing_allowed,
-        created_at=user.created_at,
-        last_login_at=user.last_login_at,
-    )
+    return await _build_auth_user_response(db, user)
 
 
 @router.get("/settings")

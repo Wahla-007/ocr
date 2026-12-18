@@ -95,7 +95,22 @@ export function DocumentViewer({
     setImageDimensions(null);
   }, [result?.id, fileName]);
 
-  const previewSource = !imgFailed && (result?.preview_image || uploadedPreviewUrl);
+  useEffect(() => {
+    setImgFailed(false);
+    setImageDimensions(null);
+  }, [currentPage]);
+
+  useEffect(() => {
+    if (!selectedFieldKey) return;
+    const matched = fieldList.find((f) => f.key === selectedFieldKey);
+    if (matched?.page && matched.page >= 1 && matched.page <= totalPages && matched.page !== currentPage) {
+      setCurrentPage(matched.page);
+    }
+  }, [selectedFieldKey]);
+
+  const activePageImage = result?.page_images?.[currentPage - 1];
+  const previewSource =
+    !imgFailed && (activePageImage || result?.preview_image || (currentPage === 1 ? uploadedPreviewUrl : null));
 
   const pageSize = result?.page_sizes?.[currentPage - 1];
   const naturalWidth = imageDimensions?.width || pageSize?.width || (previewSource ? null : 540);

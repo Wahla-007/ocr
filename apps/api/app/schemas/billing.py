@@ -87,3 +87,31 @@ class BillingStatusResponse(BaseModel):
 
 class AdminRefundRequest(BaseModel):
     reason: str = Field("Administrative refund", max_length=256)
+
+
+class LedgerEntryResponse(BaseModel):
+    id: str
+    created_at: datetime
+    entry_type: str
+    reason: str
+    delta: int
+    balance_after: int
+    pages: int = 1
+    job_id: str | None = None
+    order_id: str | None = None
+
+
+class LedgerListResponse(BaseModel):
+    credit_balance: int
+    entries: list[LedgerEntryResponse]
+
+
+class ConsumeCreditsRequest(BaseModel):
+    pages: int = Field(..., ge=1, le=500)
+    filename: str | None = Field(None, max_length=255)
+
+
+class ConsumeCreditsResponse(BaseModel):
+    charged: int
+    credit_balance: int
+    entry_id: str

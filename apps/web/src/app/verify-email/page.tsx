@@ -16,6 +16,8 @@ function VerifyEmailContent() {
   // States: 'idle' | 'confirming' | 'verified' | 'expired' | 'invalid'
   const [state, setState] = useState<"idle" | "confirming" | "verified" | "expired" | "invalid">("idle");
   const [message, setMessage] = useState<string>("");
+  const [signedIn, setSignedIn] = useState(false);
+  const [redirectTo, setRedirectTo] = useState("/");
   const [resendEmail, setResendEmail] = useState("");
   const [resending, setResending] = useState(false);
   const [resendDone, setResendDone] = useState(false);
@@ -29,6 +31,14 @@ function VerifyEmailContent() {
     }
   }, []);
 
+  useEffect(() => {
+    if (state !== "verified" || !signedIn) return;
+    const timer = window.setTimeout(() => {
+      router.push(redirectTo);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [state, signedIn, redirectTo, router]);
+
   // OWASP Defense: Single-use tokens are submitted via POST upon explicit human user confirmation.
   // This prevents email scanners, previewers, and spam gateways from burning tokens on GET requests.
   const handleConfirmVerification = async () => {
@@ -39,16 +49,36 @@ function VerifyEmailContent() {
 
     try {
       const res = await authApi.verifyEmail(token);
+      const target = res.user?.is_admin ? "/admin/support" : "/";
+      const isNowAuthenticated = Boolean(res.user);
+      setSignedIn(isNowAuthenticated);
+      setRedirectTo(target);
       setState("verified");
-      setMessage(res.message || "Your email address has been certified and verified successfully.");
+      setMessage(
+        res.message ||
+          (isNowAuthenticated
+            ? "Your email address has been verified and you are now signed in."
+            : "Your email address has been certified and verified successfully.")
+      );
     } catch (err: any) {
       if (err.code === "TOKEN_EXPIRED") {
+        setSignedIn(false);
         setState("expired");
         setMessage("This verification link has expired (lifetime: 24 hours). Please request a new link.");
       } else if (err.code === "TOKEN_USED" || err.message?.includes("already")) {
-        setState("verified");
-        setMessage("This email address has already been verified. You may proceed to sign in.");
+        const current = await authApi.getCurrentUser();
+        if (current) {
+          setSignedIn(true);
+          setRedirectTo(current.is_admin ? "/admin/support" : "/");
+          setState("verified");
+          setMessage("Your email address is verified and your session is active.");
+        } else {
+          setSignedIn(false);
+          setState("invalid");
+          setMessage("This verification link has already been used or is invalid. Sign in or request a new link.");
+        }
       } else {
+        setSignedIn(false);
         setState("invalid");
         setMessage("The verification token is invalid or malformed. Please request a fresh link.");
       }
@@ -151,10 +181,10 @@ function VerifyEmailContent() {
               variant="primary"
               size="md"
               className="w-full"
-              onClick={() => router.push("/login")}
+              onClick={() => router.push(signedIn ? redirectTo : "/login")}
               rightIcon={<ArrowRight className="w-4 h-4" />}
             >
-              Sign In to Your Account
+              {signedIn ? "Continue to Workspace" : "Sign In to Your Account"}
             </Button>
           </div>
         )}

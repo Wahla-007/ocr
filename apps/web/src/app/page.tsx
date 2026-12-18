@@ -9,6 +9,7 @@ import { ResultsPanel } from "../components/ResultsPanel";
 import { DocumentProcessingLoader } from "../components/DocumentProcessingLoader";
 import { ExtractionResult } from "../lib/types";
 import { uploadAndExtract } from "../lib/api";
+import { authApi } from "../lib/auth";
 import { SAMPLE_DOCUMENTS } from "../lib/samples";
 import { ShieldCheck, UploadCloud } from "lucide-react";
 
@@ -27,8 +28,30 @@ export default function PlaygroundPage() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [outputFormat, setOutputFormat] = useState<"json" | "markdown" | "text">("json");
-  const [creditsBalance, setCreditsBalance] = useState(10);
+  const [creditsBalance, setCreditsBalance] = useState<number | undefined>(undefined);
+  const [userPlan, setUserPlan] = useState<string>("free");
   const [itemsProcessed, setItemsProcessed] = useState(1);
+
+  // Sync credit balance with backend user session
+  useEffect(() => {
+    const syncCredits = () => {
+      authApi
+        .getCurrentUser()
+        .then((u) => {
+          if (u) {
+            setCreditsBalance(u.credit_balance);
+            setUserPlan(u.plan);
+          } else {
+            setCreditsBalance(undefined);
+            setUserPlan("free");
+          }
+        })
+        .catch(() => {});
+    };
+    syncCredits();
+    window.addEventListener("openocr-credits-updated", syncCredits);
+    return () => window.removeEventListener("openocr-credits-updated", syncCredits);
+  }, []);
 
   // Keyboard shortcut: ESC to clear selection
   useEffect(() => {
@@ -72,7 +95,14 @@ export default function PlaygroundPage() {
       } else if (extracted.preview_image) {
         setUploadedPreviewUrl(extracted.preview_image);
       }
-      setCreditsBalance((c) => Math.max(0, c - (extracted.credits_charged || 2)));
+      if (typeof extracted.billing?.credits_remaining === "number") {
+        setCreditsBalance(extracted.billing.credits_remaining);
+        window.dispatchEvent(new Event("openocr-credits-updated"));
+      } else if (typeof extracted.credits_charged === "number") {
+        setCreditsBalance((c) =>
+          typeof c === "number" ? Math.max(0, c - (extracted.credits_charged || 0)) : c
+        );
+      }
       setItemsProcessed((p) => p + 1);
     } catch (err: any) {
       if (localObjUrl) {
@@ -115,7 +145,7 @@ export default function PlaygroundPage() {
         creditsBalance={creditsBalance}
         itemsProcessed={itemsProcessed}
         maxItems={5}
-        plan="free"
+        plan={userPlan}
       />
 
       <main className="flex-1 w-full max-w-[1600px] mx-auto p-2 sm:p-2.5 space-y-2 flex flex-col h-[calc(100vh-56px)] min-h-0 overflow-hidden">

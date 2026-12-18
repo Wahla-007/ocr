@@ -32,7 +32,7 @@ interface HeaderProps {
 }
 
 export function Header({
-  creditsBalance = 10,
+  creditsBalance,
   itemsProcessed = 0,
   maxItems = 5,
   plan = "free",
@@ -44,10 +44,29 @@ export function Header({
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const refreshCurrentUser = () => {
+    authApi.getCurrentUser().then(setCurrentUser).catch(() => setCurrentUser(null));
+  };
+
   useEffect(() => {
     setMobileMenuOpen(false);
-    authApi.getCurrentUser().then(setCurrentUser).catch(() => setCurrentUser(null));
+    refreshCurrentUser();
   }, [pathname]);
+
+  useEffect(() => {
+    const handleCreditsUpdated = () => refreshCurrentUser();
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === "openocr_auth") refreshCurrentUser();
+    };
+    window.addEventListener("openocr-credits-updated", handleCreditsUpdated);
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("focus", handleCreditsUpdated);
+    return () => {
+      window.removeEventListener("openocr-credits-updated", handleCreditsUpdated);
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("focus", handleCreditsUpdated);
+    };
+  }, []);
 
   const handleLogout = async () => {
     try {
@@ -148,7 +167,13 @@ export function Header({
             <div className="flex items-center gap-2">
               <Link href="/billing">
                 <Button variant="outline" size="xs" leftIcon={<CreditCard className="w-3.5 h-3.5" />}>
-                  <span className="font-mono tabular-nums">{creditsBalance}</span> Credits
+                  <span className="font-mono tabular-nums">
+                    {(typeof creditsBalance === "number"
+                      ? creditsBalance
+                      : currentUser.credit_balance ?? 0
+                    ).toLocaleString()}
+                  </span>{" "}
+                  Credits
                 </Button>
               </Link>
 

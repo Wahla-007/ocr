@@ -9,6 +9,7 @@ export interface AuthUser {
   email_verified: boolean;
   is_admin?: boolean;
   third_party_processing_allowed?: boolean;
+  credit_balance: number;
   created_at: string;
   last_login_at?: string;
 }
@@ -185,7 +186,7 @@ export const authApi = {
   },
 
   async verifyEmail(token: string) {
-    return apiClient<{ message: string }>("/v1/auth/verify-email", {
+    return apiClient<{ status?: string; message: string; user?: AuthUser }>("/v1/auth/verify-email", {
       method: "POST",
       body: JSON.stringify({ token }),
       skipAuthRedirect: true,

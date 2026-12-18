@@ -1,0 +1,112 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "DocumentSchema",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "Primary title, subject, or heading of the document"
+    },
+    "document_category": {
+      "type": "string",
+      "description": "Specific document kind (e.g. assignment, technical report, article, contract, manual, form, letter)"
+    },
+    "author_or_organization": {
+      "type": "string",
+      "description": "Author, student, instructor, institution, company, or issuing organization"
+    },
+    "date": {
+      "type": "string",
+      "description": "Document date in YYYY-MM-DD or original printed format"
+    },
+    "summary": {
+      "type": "string",
+      "description": "Concise summary synthesizing all pages in this request"
+    },
+    "page_contents": {
+      "type": "array",
+      "description": "Complete structured Markdown transcription for EVERY page provided in this request in page order",
+      "items": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "1-indexed page number matching the [Page N] label"
+          },
+          "heading": {
+            "type": "string",
+            "description": "Main section heading or topic of this page"
+          },
+          "markdown": {
+            "type": "string",
+            "description": "Full verbatim structured Markdown of all headings, paragraphs, formulas, lists, captions, and tables on this page"
+          }
+        },
+        "required": ["page", "markdown"]
+      }
+    },
+    "key_points": {
+      "type": "array",
+      "description": "Key sections, parameters, findings, metrics, dates, or named entities across ALL pages",
+      "items": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "1-indexed page number where this point appears"
+          },
+          "key": {
+            "type": "string",
+            "description": "Descriptive label or section heading"
+          },
+          "value": {
+            "type": "string",
+            "description": "Extracted value, requirement, equation, or detail"
+          }
+        },
+        "required": ["page", "key", "value"]
+      }
+    },
+    "tables": {
+      "type": "array",
+      "description": "Tables extracted from any page in this request",
+      "items": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "1-indexed page number of the table"
+          },
+          "title": {
+            "type": "string",
+            "description": "Table title or caption"
+          },
+          "markdown": {
+            "type": "string",
+            "description": "GitHub-flavored Markdown representation of the table"
+          }
+        },
+        "required": ["page", "markdown"]
+      }
+    },
+    "additional_fields": {
+      "type": "array",
+      "description": "Any other structured key-value metadata, references, IDs, or parameters visible on any page",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Descriptive field name or label"
+          },
+          "value": {
+            "type": "string",
+            "description": "Extracted value"
+          }
+        },
+        "required": ["key", "value"]
+      }
+    }
+  },
+  "required": ["page_contents"]
+}

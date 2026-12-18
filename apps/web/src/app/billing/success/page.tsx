@@ -42,7 +42,12 @@ function SuccessContent() {
         setOrder(orderData);
         setAttempts(pollCount);
 
-        if (orderData.status === "paid" || orderData.status === "failed") {
+        if (orderData.status === "paid") {
+          window.dispatchEvent(new Event("openocr-credits-updated"));
+          setLoading(false);
+          return;
+        }
+        if (orderData.status === "failed") {
           setLoading(false);
           return;
         }

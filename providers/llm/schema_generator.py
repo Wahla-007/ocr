@@ -24,6 +24,7 @@ CANONICAL_DOC_TYPES = {
     "driving_licence",
     "bank_statement",
     "resume",
+    "document",
 }
 
 # Mapping aliases to canonical schema file names
@@ -37,6 +38,7 @@ SCHEMA_FILE_MAP = {
     "driving_licence": "driving_licence.json",
     "bank_statement": "bank_statement.json",
     "resume": "resume.json",
+    "document": "document.json",
 }
 
 
@@ -44,11 +46,11 @@ def _load_raw_schema(doc_type: str) -> dict[str, Any]:
     """Loads raw json schema file from schemas directory."""
     filename = SCHEMA_FILE_MAP.get(doc_type.lower())
     if not filename:
-        filename = "invoice.json"  # Safe default fallback
+        filename = "document.json"  # Safe default fallback for unrecognized document types
 
     schema_path = SCHEMAS_DIR / filename
     if not schema_path.exists():
-        schema_path = SCHEMAS_DIR / "invoice.json"
+        schema_path = SCHEMAS_DIR / "document.json"
 
     with open(schema_path, encoding="utf-8") as f:
         return json.load(f)

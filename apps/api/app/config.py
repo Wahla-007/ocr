@@ -96,6 +96,18 @@ class Settings(BaseSettings):
         "https://172.198.152.197",
     ]
     NEXT_PUBLIC_APP_URL: str = "http://localhost:3000"
+    APP_PUBLIC_URL: str = ""
+
+    # Transactional Email / SMTP Settings
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = "noreply@openocr.org"
+    SMTP_FROM_NAME: str = "OpenOCR"
+    SMTP_USE_TLS: bool = True
+    SMTP_USE_SSL: bool = False
+    SMTP_TIMEOUT_SECONDS: float = 15.0
 
     # Billing & Safepay Gateway Settings
     BILLING_ENABLED: bool = True

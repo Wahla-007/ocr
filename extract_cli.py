@@ -506,7 +506,11 @@ async def extract_file(file_path: Path, max_pages: int = 500) -> dict:
     # Multimodal Vision Pipeline (Stage 2 & Stage 3/4)
     try:
         from worker.pipeline.rasterize import rasterize_document
-        from worker.pipeline.understand import understand_document_vision
+        from worker.pipeline.understand import (
+            build_vision_markdown,
+            extract_vision_tables,
+            understand_document_vision,
+        )
 
         raster_doc = rasterize_document(data, mime, max_pages=max_pages)
         if raster_doc and raster_doc.pages:
@@ -518,11 +522,11 @@ async def extract_file(file_path: Path, max_pages: int = 500) -> dict:
                 quality_score,
             ) = await understand_document_vision(raster_doc.pages, schema_type="auto")
             latency_ms = round((time.perf_counter() - t0) * 1000)
-            preview_img = (
-                f"data:{raster_doc.pages[0].mime_type};base64,{base64.b64encode(raster_doc.pages[0].image_bytes).decode('ascii')}"
-                if raster_doc.pages
-                else None
-            )
+            page_images = [
+                f"data:{p.mime_type};base64,{base64.b64encode(p.image_bytes).decode('ascii')}"
+                for p in raster_doc.pages[:50]
+            ]
+            preview_img = page_images[0] if page_images else None
             # Construct fields_dict and raw_fields list safely handling dict and object types
             fields_dict = {}
             raw_fields_list = []
@@ -545,11 +549,9 @@ async def extract_file(file_path: Path, max_pages: int = 500) -> dict:
                 for i in issues
             ]
 
-            # Construct structured tables for line items and bank transactions
-            extracted_tables: list[dict[str, Any]] = (
-                vision_res.extracted_data.get("tables", [])
-                if (vision_res and vision_res.extracted_data)
-                else []
+            # Construct structured tables for line items, bank transactions, and general tables
+            extracted_tables: list[dict[str, Any]] = extract_vision_tables(
+                vision_res.extracted_data if vision_res else None
             )
 
             raw_vfields = (
@@ -600,23 +602,13 @@ async def extract_file(file_path: Path, max_pages: int = 500) -> dict:
                     )
                     extracted_tables.append({"page": 1, "rows": table_rows, "markdown": md_table})
 
-            md_content = (
-                vision_res.extracted_data.get("markdown", "")
-                if vision_res and vision_res.extracted_data
-                else ""
+            md_content = build_vision_markdown(
+                doc_type=doc_type,
+                enriched_fields=raw_fields_list,
+                extracted_data=vision_res.extracted_data if vision_res else None,
+                extracted_tables=extracted_tables,
+                pages=raster_doc.pages,
             )
-            if not md_content:
-                lines = [f"# {doc_type.replace('_', ' ').title()}\n"]
-                for f in raw_fields_list:
-                    k = f.get("key", "")
-                    lbl = f.get("label") or k.replace("_", " ").title()
-                    v = f.get("value")
-                    if v is not None and str(v).strip():
-                        lines.append(f"- **{lbl}:** {v}")
-                if extracted_tables:
-                    for tbl in extracted_tables:
-                        lines.append(f"\n{tbl.get('markdown', '')}\n")
-                md_content = "\n".join(lines)
             plain_txt = markdown_to_plain_text(md_content) if md_content else ""
 
             # Synthesize block elements for visual text tracing
@@ -667,9 +659,12 @@ async def extract_file(file_path: Path, max_pages: int = 500) -> dict:
                 "blocks": synthesized_blocks,
                 "detected_lines": [str(f.get("value")) for f in raw_fields_list if f.get("value")],
                 "page_sizes": [
-                    {"page": p.page_number, "width": p.width, "height": p.height}
+                    {"page": p.page_number, "width": p.width_px, "height": p.height_px}
+                    if hasattr(p, "width_px")
+                    else {"page": p.page_number, "width": p.width, "height": p.height}
                     for p in raster_doc.pages
                 ],
+                "page_images": page_images,
                 "preview_image": preview_img,
                 "markdown": md_content,
                 "text": plain_txt,
@@ -678,8 +673,9 @@ async def extract_file(file_path: Path, max_pages: int = 500) -> dict:
                 "doc_type_confidence": 0.98,
                 "overall_confidence": round(quality_score, 4),
                 "summary": (
-                    vision_res.extracted_data.get("summary")
-                    or f"Extracted {len(enriched_fields)} fields from {doc_type} with {round(quality_score * 100)}% confidence."
+                    (vision_res.extracted_data.get("summary") if vision_res and vision_res.extracted_data else None)
+                    or raw_vfields.get("summary")
+                    or f"Extracted {len(enriched_fields)} fields across {raster_doc.total_pages} page(s) from {doc_type} with {round(quality_score * 100)}% confidence."
                 ),
                 "latency_ms": latency_ms,
                 "page_count": raster_doc.total_pages,

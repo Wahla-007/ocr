@@ -11,15 +11,60 @@ export const maxDuration = 300;
 export async function POST(req: NextRequest) {
   const startTime = Date.now();
 
-  // 1. API Key Authentication & Rate Limit Check
+  // 1. Session Cookie Billing (signed-in web users) OR API Key Authentication
+  const cookieHeader = req.headers.get("cookie") || "";
+  const hasSessionCookie = Boolean(
+    req.cookies.get("openocr_session")?.value ||
+      req.cookies.get("__Host-openocr_session")?.value
+  );
+  const fastApiUrl = (process.env.FASTAPI_INTERNAL_URL || "http://127.0.0.1:8001").replace(/\/$/, "");
+
+  let sessionBilling: { user_plan: string; credit_balance: number } | null = null;
+  if (hasSessionCookie && cookieHeader) {
+    try {
+      const statusRes = await fetch(`${fastApiUrl}/v1/billing/status`, {
+        method: "GET",
+        headers: { cookie: cookieHeader },
+        cache: "no-store",
+      });
+      if (statusRes.ok) {
+        sessionBilling = await statusRes.json();
+        if ((sessionBilling?.credit_balance ?? 0) <= 0) {
+          return NextResponse.json(
+            {
+              error: {
+                code: "INSUFFICIENT_CREDITS",
+                message: "You have 0 credits remaining. Top up credits in Billing to continue.",
+                credits_remaining: 0,
+                upgrade_url: "/billing",
+              },
+            },
+            {
+              status: 402,
+              headers: {
+                "Content-Type": "application/json",
+                "X-OpenOCR-Plan": sessionBilling?.user_plan || "free",
+                "X-OpenOCR-Credits-Used": "0",
+                "X-OpenOCR-Credits-Remaining": "0",
+                "X-OpenOCR-Cost-USD": "0.0000",
+              },
+            }
+          );
+        }
+      }
+    } catch {
+      // Fall through to API key validation if session check fails transiently
+    }
+  }
+
   const apiKeyHeader =
     req.headers.get("x-api-key") ||
     req.headers.get("X-API-Key") ||
     req.headers.get("authorization") ||
     req.headers.get("Authorization");
 
-  const auth = validateApiKey(apiKeyHeader);
-  if (!auth.valid) {
+  const auth = sessionBilling ? null : validateApiKey(apiKeyHeader);
+  if (auth && !auth.valid) {
     const status = auth.statusCode || 401;
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -126,7 +171,9 @@ export async function POST(req: NextRequest) {
       pythonExe = "python";
     }
     const cliScript = path.join(resolvedRoot, "extract_cli.py");
-    const maxPages = auth.record?.maxPagesPerItem || 2;
+    const maxPages = sessionBilling
+      ? Math.min(500, Math.max(1, sessionBilling.credit_balance))
+      : auth?.record?.maxPagesPerItem || 2;
 
     const result = await new Promise<{ stdout: string; stderr: string; code: number }>((resolve) => {
       let stdout = "";
@@ -211,14 +258,40 @@ export async function POST(req: NextRequest) {
 
     // Check if CLI returned page limit error
     if (payload.error === "TOO_MANY_PAGES") {
+      if (sessionBilling) {
+        return NextResponse.json(
+          {
+            error: {
+              code: "INSUFFICIENT_CREDITS",
+              message: `Insufficient credits: your account has ${sessionBilling.credit_balance} credit(s), but this document has ${payload.pages} page(s).`,
+              pages_found: payload.pages,
+              max_pages_allowed: maxPages,
+              credits_remaining: sessionBilling.credit_balance,
+              plan: sessionBilling.user_plan,
+              upgrade_url: "/billing",
+            },
+          },
+          {
+            status: 402,
+            headers: {
+              "Content-Type": "application/json",
+              "X-OpenOCR-Plan": sessionBilling.user_plan,
+              "X-OpenOCR-Credits-Used": "0",
+              "X-OpenOCR-Credits-Remaining": String(sessionBilling.credit_balance),
+              "X-OpenOCR-Cost-USD": "0.000",
+            },
+          }
+        );
+      }
+
       return NextResponse.json(
         {
           error: {
             code: "FREE_TIER_PAGE_LIMIT",
-            message: payload.message || `Free plan is limited to ${auth.record!.maxPagesPerItem} pages max per document (document has ${payload.pages} pages). Please upgrade to the Pro plan ($9/mo) to process multi-page documents.`,
+            message: payload.message || `Free plan is limited to ${auth!.record!.maxPagesPerItem} pages max per document (document has ${payload.pages} pages). Please upgrade to the Pro plan ($9/mo) to process multi-page documents.`,
             pages_found: payload.pages,
-            max_pages_allowed: auth.record!.maxPagesPerItem,
-            plan: auth.record!.plan,
+            max_pages_allowed: auth!.record!.maxPagesPerItem,
+            plan: auth!.record!.plan,
             upgrade_url: "/pricing",
           },
         },
@@ -226,72 +299,129 @@ export async function POST(req: NextRequest) {
           status: 402,
           headers: {
             "Content-Type": "application/json",
-            "X-OpenOCR-Plan": auth.record!.plan,
+            "X-OpenOCR-Plan": auth!.record!.plan,
             "X-OpenOCR-Cost-USD": "0.000",
-            "X-OpenOCR-Items-Used": String(auth.record!.itemsProcessed),
-            "X-OpenOCR-Items-Max": String(auth.record!.maxItems),
+            "X-OpenOCR-Items-Used": String(auth!.record!.itemsProcessed),
+            "X-OpenOCR-Items-Max": String(auth!.record!.maxItems),
           },
         }
       );
     }
 
     const pagesCount = payload.pages || payload.page_count || 1;
-
-    // Strict page limit enforcement
-    const pageCheck = enforcePageLimits(auth.record!, pagesCount);
-    if (!pageCheck.allowed) {
-      return NextResponse.json(
-        {
-          error: {
-            code: pageCheck.errorCode || "FREE_TIER_PAGE_LIMIT",
-            message: pageCheck.error,
-            pages_found: pagesCount,
-            max_pages_allowed: auth.record!.maxPagesPerItem,
-            plan: auth.record!.plan,
-            upgrade_url: "/pricing",
-          },
-        },
-        {
-          status: 402,
-          headers: {
-            "Content-Type": "application/json",
-            "X-OpenOCR-Plan": auth.record!.plan,
-            "X-OpenOCR-Cost-USD": "0.000",
-            "X-OpenOCR-Items-Used": String(auth.record!.itemsProcessed),
-            "X-OpenOCR-Items-Max": String(auth.record!.maxItems),
-          },
-        }
-      );
-    }
-
-    // 2. Deduct Credits & Record Cost
-    const debit = deductCredits(auth.record!.key, pagesCount);
     const latencyMs = Date.now() - startTime;
+    let responseHeaders: Record<string, string>;
 
-    // Standard commercial response headers
-    const responseHeaders: Record<string, string> = {
-      "X-OpenOCR-Plan": auth.record!.plan,
-      "X-OpenOCR-Items-Used": String(debit.itemsProcessed),
-      "X-OpenOCR-Items-Max": String(debit.maxItems === Number.POSITIVE_INFINITY ? "unlimited" : debit.maxItems),
-      "X-OpenOCR-Credits-Used": String(debit.charged),
-      "X-OpenOCR-Credits-Remaining": String(debit.remaining),
-      "X-OpenOCR-Cost-USD": debit.costUsd.toFixed(4),
-      "X-OpenOCR-Latency-Ms": String(latencyMs),
-      "X-RateLimit-Limit": String(auth.record?.rateLimitPerMinute || 120),
-      "X-RateLimit-Remaining": String(Math.max(0, (auth.record?.rateLimitPerMinute || 120) - (auth.record?.requestsThisMinute || 1))),
-      "X-RateLimit-Reset": String(auth.rateLimitResetSeconds || 60),
-    };
+    if (sessionBilling) {
+      const consumeRes = await fetch(`${fastApiUrl}/v1/billing/consume`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: cookieHeader,
+          "X-Requested-With": "OpenOCR-Web",
+          "X-Internal-Secret": process.env.API_SECRET_KEY || "",
+        },
+        body: JSON.stringify({
+          pages: pagesCount,
+          filename: originalFileName,
+        }),
+        cache: "no-store",
+      });
 
-    // Inject usage and plan info into payload
-    payload.billing = {
-      plan: auth.record!.plan,
-      items_processed: debit.itemsProcessed,
-      max_items: debit.maxItems === Number.POSITIVE_INFINITY ? "unlimited" : debit.maxItems,
-      pages_billed: debit.charged,
-      cost_usd: debit.costUsd,
-      credits_remaining: debit.remaining,
-      rate: `$${auth.record?.costPerCreditUsd || DEFAULT_COST_PER_PAGE_USD} / page`,
-    };
+      if (!consumeRes.ok) {
+        const errPayload = await consumeRes.json().catch(() => ({}));
+        const errObj = errPayload.error || errPayload.detail || {};
+        return NextResponse.json(
+          {
+            error: {
+              code: errObj.code || (consumeRes.status === 402 ? "INSUFFICIENT_CREDITS" : "CREDIT_CONSUMPTION_FAILED"),
+              message: errObj.message || "Unable to deduct credits for extraction.",
+              credits_remaining: errObj.credit_balance ?? 0,
+              required: errObj.required ?? pagesCount,
+              upgrade_url: "/billing",
+            },
+          },
+          { status: consumeRes.status }
+        );
+      }
+
+      const consumeData = await consumeRes.json();
+      const chargedCredits = consumeData.charged ?? pagesCount;
+      const remainingCredits = consumeData.credit_balance ?? 0;
+      const costUsd = chargedCredits * DEFAULT_COST_PER_PAGE_USD;
+
+      responseHeaders = {
+        "X-OpenOCR-Plan": sessionBilling.user_plan,
+        "X-OpenOCR-Credits-Used": String(chargedCredits),
+        "X-OpenOCR-Credits-Remaining": String(remainingCredits),
+        "X-OpenOCR-Cost-USD": costUsd.toFixed(4),
+        "X-OpenOCR-Latency-Ms": String(latencyMs),
+      };
+
+      payload.credits_charged = chargedCredits;
+      payload.billing = {
+        plan: sessionBilling.user_plan,
+        pages_billed: chargedCredits,
+        cost_usd: Number(costUsd.toFixed(4)),
+        credits_remaining: remainingCredits,
+        rate: `$${DEFAULT_COST_PER_PAGE_USD} / page`,
+      };
+    } else {
+      // Strict page limit enforcement
+      const pageCheck = enforcePageLimits(auth!.record!, pagesCount);
+      if (!pageCheck.allowed) {
+        return NextResponse.json(
+          {
+            error: {
+              code: pageCheck.errorCode || "FREE_TIER_PAGE_LIMIT",
+              message: pageCheck.error,
+              pages_found: pagesCount,
+              max_pages_allowed: auth!.record!.maxPagesPerItem,
+              plan: auth!.record!.plan,
+              upgrade_url: "/pricing",
+            },
+          },
+          {
+            status: 402,
+            headers: {
+              "Content-Type": "application/json",
+              "X-OpenOCR-Plan": auth!.record!.plan,
+              "X-OpenOCR-Cost-USD": "0.000",
+              "X-OpenOCR-Items-Used": String(auth!.record!.itemsProcessed),
+              "X-OpenOCR-Items-Max": String(auth!.record!.maxItems),
+            },
+          }
+        );
+      }
+
+      // 2. Deduct Credits & Record Cost
+      const debit = deductCredits(auth!.record!.key, pagesCount);
+
+      // Standard commercial response headers
+      responseHeaders = {
+        "X-OpenOCR-Plan": auth!.record!.plan,
+        "X-OpenOCR-Items-Used": String(debit.itemsProcessed),
+        "X-OpenOCR-Items-Max": String(debit.maxItems === Number.POSITIVE_INFINITY ? "unlimited" : debit.maxItems),
+        "X-OpenOCR-Credits-Used": String(debit.charged),
+        "X-OpenOCR-Credits-Remaining": String(debit.remaining),
+        "X-OpenOCR-Cost-USD": debit.costUsd.toFixed(4),
+        "X-OpenOCR-Latency-Ms": String(latencyMs),
+        "X-RateLimit-Limit": String(auth!.record?.rateLimitPerMinute || 120),
+        "X-RateLimit-Remaining": String(Math.max(0, (auth!.record?.rateLimitPerMinute || 120) - (auth!.record?.requestsThisMinute || 1))),
+        "X-RateLimit-Reset": String(auth!.rateLimitResetSeconds || 60),
+      };
+
+      // Inject usage and plan info into payload
+      payload.billing = {
+        plan: auth!.record!.plan,
+        items_processed: debit.itemsProcessed,
+        max_items: debit.maxItems === Number.POSITIVE_INFINITY ? "unlimited" : debit.maxItems,
+        pages_billed: debit.charged,
+        cost_usd: debit.costUsd,
+        credits_remaining: debit.remaining,
+        rate: `$${auth!.record?.costPerCreditUsd || DEFAULT_COST_PER_PAGE_USD} / page`,
+      };
+    }
 
     if (format === "markdown") {
       return new NextResponse(payload.markdown || "", {

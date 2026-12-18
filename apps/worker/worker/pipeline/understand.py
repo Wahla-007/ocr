@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -245,3 +246,99 @@ async def understand_document_vision(
     enriched_fields = enrich_fields_with_boxes(raw_fields, raw_boxes, pages)
 
     return resolved_type, enriched_fields, best_vision_result, best_issues, quality_score
+
+
+def _parse_markdown_table_rows(md: str) -> list[list[str]]:
+    """Parses a GitHub-flavored Markdown table string into a 2D list of cells."""
+    rows: list[list[str]] = []
+    for raw_line in md.splitlines():
+        line = raw_line.strip()
+        if not line or "|" not in line:
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if cells and all(re.fullmatch(r":?-{2,}:?", c) for c in cells):
+            continue
+        if cells:
+            rows.append(cells)
+    return rows
+
+
+def extract_vision_tables(extracted_data: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Collects structured tables from both top-level extraction data and document fields."""
+    if not isinstance(extracted_data, dict):
+        return []
+
+    tables: list[dict[str, Any]] = list(extracted_data.get("tables") or [])
+    raw_fields = extracted_data.get("fields")
+    if isinstance(raw_fields, dict) and isinstance(raw_fields.get("tables"), list):
+        for tbl in raw_fields["tables"]:
+            if not isinstance(tbl, dict):
+                continue
+            md = str(tbl.get("markdown") or "").strip()
+            rows = tbl.get("rows") or (_parse_markdown_table_rows(md) if md else [])
+            if md or rows:
+                tables.append(
+                    {
+                        "page": int(tbl.get("page") or 1),
+                        "title": tbl.get("title"),
+                        "rows": rows,
+                        "markdown": md,
+                    }
+                )
+    return tables
+
+
+def build_vision_markdown(
+    doc_type: str,
+    enriched_fields: Sequence[dict[str, Any]],
+    extracted_data: dict[str, Any] | None,
+    extracted_tables: Sequence[dict[str, Any]],
+    pages: Sequence[RasterPage] | None = None,
+) -> str:
+    """Constructs complete multi-page Markdown from vision page_contents, fields, and text layers."""
+    if isinstance(extracted_data, dict) and str(extracted_data.get("markdown") or "").strip():
+        return str(extracted_data["markdown"]).strip()
+
+    raw_fields = extracted_data.get("fields") if isinstance(extracted_data, dict) else {}
+    raw_fields = raw_fields if isinstance(raw_fields, dict) else {}
+    title = str(raw_fields.get("title") or "").strip()
+    heading_root = title or doc_type.replace("_", " ").title()
+
+    page_contents = raw_fields.get("page_contents")
+    if isinstance(page_contents, list) and page_contents:
+        sorted_pages = sorted(
+            (pc for pc in page_contents if isinstance(pc, dict)),
+            key=lambda pc: int(pc.get("page") or 0),
+        )
+        parts = [f"# {heading_root}\n"]
+        covered_pages: set[int] = set()
+        for pc in sorted_pages:
+            p_num = int(pc.get("page") or 1)
+            covered_pages.add(p_num)
+            p_head = str(pc.get("heading") or "").strip()
+            p_md = str(pc.get("markdown") or "").strip()
+            if p_md:
+                hdr = f"## Page {p_num}" + (f" — {p_head}" if p_head else "")
+                parts.append(f"{hdr}\n\n{p_md}\n")
+
+        # Supplement any PDF page omitted by vision using extracted digital text layer
+        if pages:
+            for p_obj in sorted(pages, key=lambda p: p.page_number):
+                if p_obj.page_number not in covered_pages and p_obj.text_layer and p_obj.text_layer.words:
+                    layer_text = " ".join(w.text for w in p_obj.text_layer.words if w.text).strip()
+                    if layer_text:
+                        parts.append(f"## Page {p_obj.page_number}\n\n{layer_text}\n")
+
+        return "\n".join(parts).strip()
+
+    lines = [f"# {heading_root}\n"]
+    for f in enriched_fields:
+        k = f.get("key", "")
+        lbl = f.get("label") or k.replace("_", " ").title()
+        v = f.get("value")
+        if v is not None and str(v).strip():
+            lines.append(f"- **{lbl}:** {v}")
+    for tbl in extracted_tables:
+        if tbl.get("markdown"):
+            lines.append(f"\n{tbl['markdown']}\n")
+    return "\n".join(lines).strip()

@@ -259,7 +259,7 @@ export async function uploadAndExtract(
       schema_version: job.result.schema_version || "v1",
       prompt_version: job.result.prompt_version || "v1",
       cached: job.cached || false,
-      credits_charged: job.credits_charged || 2,
+      credits_charged: job.credits_charged ?? 0,
       latency_ms: job.latency_ms || 45,
       page_count: job.result.page_count || 1,
     };
@@ -294,7 +294,7 @@ export async function uploadAndExtract(
         schema_version: pollJob.result.schema_version || "v1",
         prompt_version: pollJob.result.prompt_version || "v1",
         cached: pollJob.cached || false,
-        credits_charged: pollJob.credits_charged || 2,
+        credits_charged: pollJob.credits_charged ?? 0,
         latency_ms: pollJob.latency_ms || 55,
         page_count: pollJob.result.page_count || 1,
       };

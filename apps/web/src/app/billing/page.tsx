@@ -10,6 +10,7 @@ import {
   BillingStatus,
   SubscriptionData,
   InvoiceData,
+  LedgerEntryData,
 } from "@/lib/billing";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -27,14 +28,19 @@ import {
   DollarSign,
 } from "lucide-react";
 
-interface LedgerRow {
-  id: string;
-  timestamp: string;
-  type: "usage" | "subscription_grant" | "order_grant" | "adjustment";
-  description: string;
-  referenceId: string;
-  delta: number;
-  balanceAfter: number;
+const TIER_LABELS: Record<string, string> = {
+  free: "Free Tier",
+  starter: "Starter Tier",
+  developer: "Developer Tier",
+  pro: "Pro Scale",
+  business: "Business Scale",
+  enterprise: "Enterprise",
+};
+
+function formatTimestampUtc(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toISOString().replace("T", " ").slice(0, 19);
 }
 
 export default function BillingPage() {
@@ -47,46 +53,7 @@ export default function BillingPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [currency, setCurrency] = useState<"USD" | "PKR">("USD");
-
-  // Sample ledger entries mirroring backend usage_ledger
-  const [ledgerEntries, setLedgerEntries] = useState<LedgerRow[]>([
-    {
-      id: "leg_01",
-      timestamp: "2026-10-28 21:04:12",
-      type: "usage",
-      description: "Document Extraction (2 Pages)",
-      referenceId: "job_91a02f81c4e2",
-      delta: -2,
-      balanceAfter: 24980,
-    },
-    {
-      id: "leg_02",
-      timestamp: "2026-10-28 20:55:01",
-      type: "usage",
-      description: "Batch Extraction (4 Pages)",
-      referenceId: "job_88e411b029a1",
-      delta: -4,
-      balanceAfter: 24982,
-    },
-    {
-      id: "leg_03",
-      timestamp: "2026-10-24 00:00:00",
-      type: "subscription_grant",
-      description: "Monthly Pro Included Credits",
-      referenceId: "sub_renew_oct2026",
-      delta: 60000,
-      balanceAfter: 24986,
-    },
-    {
-      id: "leg_04",
-      timestamp: "2026-10-20 11:22:10",
-      type: "order_grant",
-      description: "Growth Pack Top-Up (10,000 pages)",
-      referenceId: "ord_safe_9918231",
-      delta: 10000,
-      balanceAfter: 4986,
-    },
-  ]);
+  const [ledgerEntries, setLedgerEntries] = useState<LedgerEntryData[]>([]);
 
   useEffect(() => {
     loadBillingData();
@@ -103,13 +70,16 @@ export default function BillingPage() {
       }
       setUser(currentUser);
 
-      const [statusRes, invRes] = await Promise.all([
+      const [statusRes, invRes, ledgerRes] = await Promise.all([
         billingApi.getStatus(),
         billingApi.getInvoices().catch(() => []),
+        billingApi.getLedger(50).catch(() => null),
       ]);
 
       setBillingStatus(statusRes);
       setInvoices(invRes);
+      setLedgerEntries(ledgerRes?.entries || []);
+      window.dispatchEvent(new Event("openocr-credits-updated"));
     } catch (err: any) {
       setErrorMsg(err?.message || "Failed to retrieve billing ledger details.");
     } finally {
@@ -131,23 +101,6 @@ export default function BillingPage() {
       setErrorMsg(err?.message || "Payment initiation failed. Please check your network.");
       setActionLoading(null);
     }
-  };
-
-  const handleExportCSV = () => {
-    const headers = "Timestamp (UTC),Entry Type,Description,Reference ID,Delta Credits,Balance After\n";
-    const rows = ledgerEntries
-      .map(
-        (e) =>
-          `"${e.timestamp}","${e.type}","${e.description}","${e.referenceId}",${e.delta},${e.balanceAfter}`
-      )
-      .join("\n");
-    const blob = new Blob([headers + rows], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `openocr_ledger_export_${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
   };
 
   const creditPacks = [
@@ -178,7 +131,7 @@ export default function BillingPage() {
   return (
     <div className="min-h-screen bg-[var(--surface-base)] text-[var(--ink-primary)] transition-colors">
       <Header
-        creditsBalance={billingStatus?.credit_balance ?? 24980}
+        creditsBalance={billingStatus?.credit_balance ?? user?.credit_balance}
         plan={user?.plan || "free"}
       />
 
@@ -225,15 +178,6 @@ export default function BillingPage() {
                 PKR (₨)
               </button>
             </div>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleExportCSV}
-              leftIcon={<Download className="w-3.5 h-3.5" />}
-            >
-              Export CSV
-            </Button>
           </div>
         </div>
 
@@ -252,7 +196,7 @@ export default function BillingPage() {
               Available Credits Balance
             </span>
             <div className="text-3xl font-mono font-bold tabular-nums text-[var(--ink-primary)]">
-              {(billingStatus?.credit_balance ?? 24980).toLocaleString()}
+              {(billingStatus?.credit_balance ?? user?.credit_balance ?? 0).toLocaleString()}
             </div>
             <p className="text-[11px] text-[var(--ink-secondary)]">Pages remaining for programmatic extraction</p>
           </div>
@@ -262,12 +206,20 @@ export default function BillingPage() {
               Active Tier
             </span>
             <div className="flex items-center gap-2 text-2xl font-serif font-bold text-[var(--ink-primary)]">
-              <span>{user?.plan === "pro" ? "Pro Scale" : "Developer Tier"}</span>
+              <span>{TIER_LABELS[(user?.plan || "free").toLowerCase()] || "Free Tier"}</span>
               <Badge variant={user?.plan === "pro" ? "signal" : "outline"} className="text-xs">
                 {(user?.plan || "free").toUpperCase()}
               </Badge>
             </div>
-            <p className="text-[11px] text-[var(--ink-secondary)]">Next cycle renewal: Nov 24, 2026</p>
+            <p className="text-[11px] text-[var(--ink-secondary)]">
+              {billingStatus?.subscription?.current_period_end
+                ? `Next cycle renewal: ${new Date(billingStatus.subscription.current_period_end).toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                  })}`
+                : "Pay-as-you-go balance • Credits do not expire"}
+            </p>
           </div>
 
           <div className="p-4 border border-[var(--line-strong)] rounded-sm bg-[var(--surface-base)] space-y-1 shadow-card relative registration-mark registration-mark-bl registration-mark-br">
@@ -304,34 +256,42 @@ export default function BillingPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {ledgerEntries.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell className="font-mono text-[11px] text-[var(--ink-secondary)]">
-                    {row.timestamp}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={row.delta > 0 ? "success" : "default"}>
-                      {row.type.toUpperCase()}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="font-medium text-[var(--ink-primary)]">
-                    {row.description}
-                  </TableCell>
-                  <TableCell className="font-mono text-[11px] text-[var(--ink-muted)]">
-                    {row.referenceId}
-                  </TableCell>
-                  <TableCell
-                    className={`font-mono text-right tabular-nums font-bold ${
-                      row.delta > 0 ? "text-[var(--semantic-success)]" : "text-[var(--semantic-error)]"
-                    }`}
-                  >
-                    {row.delta > 0 ? `+${row.delta.toLocaleString()}` : row.delta.toLocaleString()}
-                  </TableCell>
-                  <TableCell className="font-mono text-right tabular-nums font-bold text-[var(--ink-primary)]">
-                    {row.balanceAfter.toLocaleString()}
+              {ledgerEntries.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center text-xs text-[var(--ink-muted)] py-6">
+                    {loading ? "Loading ledger entries..." : "No credit transactions recorded yet."}
                   </TableCell>
                 </TableRow>
-              ))}
+              ) : (
+                ledgerEntries.map((row) => (
+                  <TableRow key={row.id}>
+                    <TableCell className="font-mono text-[11px] text-[var(--ink-secondary)]">
+                      {formatTimestampUtc(row.created_at)}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={row.delta > 0 ? "success" : "default"}>
+                        {row.entry_type.toUpperCase()}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="font-medium text-[var(--ink-primary)]">
+                      {row.reason}
+                    </TableCell>
+                    <TableCell className="font-mono text-[11px] text-[var(--ink-muted)]">
+                      {row.job_id || row.order_id || row.id}
+                    </TableCell>
+                    <TableCell
+                      className={`font-mono text-right tabular-nums font-bold ${
+                        row.delta > 0 ? "text-[var(--semantic-success)]" : "text-[var(--semantic-error)]"
+                      }`}
+                    >
+                      {row.delta > 0 ? `+${row.delta.toLocaleString()}` : row.delta.toLocaleString()}
+                    </TableCell>
+                    <TableCell className="font-mono text-right tabular-nums font-bold text-[var(--ink-primary)]">
+                      {row.balance_after.toLocaleString()}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
             </TableBody>
           </Table>
         </section>

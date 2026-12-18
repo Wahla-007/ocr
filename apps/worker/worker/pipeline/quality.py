@@ -19,6 +19,7 @@ CORE_DOC_KEYS = {
     "bank_statement": ["bank_name", "closing_balance"],
     "id_card": ["id_number", "full_name"],
     "resume": ["candidate_name"],
+    "document": ["page_contents"],
 }
 
 

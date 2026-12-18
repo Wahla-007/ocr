@@ -23,7 +23,11 @@ from sqlalchemy.orm import selectinload
 from worker.config import worker_settings
 from worker.db import WorkerSessionLocal
 from worker.pipeline.rasterize import rasterize_document
-from worker.pipeline.understand import understand_document_vision
+from worker.pipeline.understand import (
+    build_vision_markdown,
+    extract_vision_tables,
+    understand_document_vision,
+)
 
 logger = logging.getLogger("openocr.worker")
 
@@ -132,14 +136,14 @@ async def process_document_job(ctx: dict[str, Any], job_id: str) -> dict[str, An
                 for p in raster_doc.pages
             ]
 
-            # Build tables_json from line_items or transactions if present
-            tables_data = []
+            # Build tables_json from general tables, line_items, or transactions if present
+            tables_data = extract_vision_tables(vision_result.extracted_data)
             extracted_raw = vision_result.extracted_data or {}
             raw_fields_dict = (
                 extracted_raw.get("fields", {}) if isinstance(extracted_raw, dict) else {}
             )
             line_items = raw_fields_dict.get("line_items")
-            if isinstance(line_items, list) and len(line_items) > 0:
+            if not tables_data and isinstance(line_items, list) and len(line_items) > 0:
                 header = ["Description", "Quantity", "Unit Price", "Total"]
                 rows = [header]
                 for item in line_items:
@@ -188,17 +192,14 @@ async def process_document_job(ctx: dict[str, Any], job_id: str) -> dict[str, An
                         }
                     )
 
-            # Build structured Markdown representation
-            lines = [f"# {doc_type.replace('_', ' ').title()}\n"]
-            for f in enriched_fields:
-                lbl = f.get("label") or f.get("key", "").replace("_", " ").title()
-                val = f.get("value")
-                if val is not None and str(val).strip():
-                    lines.append(f"- **{lbl}:** {val}")
-            if tables_data:
-                for tbl in tables_data:
-                    lines.append(f"\n{tbl.get('markdown', '')}\n")
-            reconstructed_markdown = "\n".join(lines)
+            # Build structured Markdown representation across all pages
+            reconstructed_markdown = build_vision_markdown(
+                doc_type=doc_type,
+                enriched_fields=enriched_fields,
+                extracted_data=vision_result.extracted_data,
+                extracted_tables=tables_data,
+                pages=raster_doc.pages,
+            )
 
             # 8. Persist Result
             engine_str = f"vision:{vision_result.model}"

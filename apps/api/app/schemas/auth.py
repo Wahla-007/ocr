@@ -34,6 +34,7 @@ class AuthUserResponse(BaseModel):
     email_verified: bool
     is_admin: bool = False
     third_party_processing_allowed: bool = True
+    credit_balance: int = 0
     created_at: datetime
     last_login_at: datetime | None = None
 
@@ -73,3 +74,7 @@ class ResetPasswordRequest(BaseModel):
 class GenericSuccessResponse(BaseModel):
     status: str = "success"
     message: str
+
+
+class VerifyEmailResponse(GenericSuccessResponse):
+    user: AuthUserResponse

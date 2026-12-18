@@ -254,6 +254,7 @@ export interface ExtractionResult {
   };
   tables?: ParsedTable[];
   blocks?: ParsedBlock[];
+  page_images?: string[];
   preview_image?: string;
   page_sizes?: { page: number; width: number; height: number }[];
   markdown?: string;
@@ -269,6 +270,15 @@ export interface ExtractionResult {
   credits_charged?: number;
   latency_ms?: number;
   page_count: number;
+  billing?: {
+    plan?: string;
+    items_processed?: number;
+    max_items?: number | string;
+    pages_billed?: number;
+    cost_usd?: number;
+    credits_remaining?: number;
+    rate?: string;
+  };
 }
 
 export interface PipelineProgress {

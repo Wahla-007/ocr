@@ -165,6 +165,40 @@ def is_empty_field_value(val: Any) -> bool:
     return False
 
 
+def _resolve_field_bbox(
+    field_key: str,
+    val_display: Any,
+    default_page: int,
+    box_map: dict[str, dict[str, Any]],
+    box_by_page: dict[tuple[str, int], dict[str, Any]],
+    page_map: dict[int, RasterPage],
+    pages: Sequence[RasterPage],
+) -> tuple[int, dict[str, float] | None, str | None]:
+    """Resolves canvas bounding box and snapped source for a field using exact/fallback page lookup."""
+    box_meta = box_by_page.get((field_key, default_page)) or box_map.get(field_key)
+    page_num = default_page
+    canvas_box: dict[str, float] | None = None
+    box_source: str | None = None
+
+    if box_meta:
+        page_num = int(box_meta.get("page") or default_page)
+        page_obj = page_map.get(page_num, pages[0] if pages else None)
+        if page_obj:
+            canvas_box = convert_box_2d_to_canvas(
+                box_meta.get("box_2d"),
+                page_obj.width_px,
+                page_obj.height_px,
+            )
+            if canvas_box:
+                canvas_box, box_source = snap_box_to_text_layer(
+                    canvas_box,
+                    val_display,
+                    page_obj.text_layer,
+                )
+
+    return page_num, canvas_box, box_source
+
+
 def enrich_fields_with_boxes(
     fields: dict[str, Any],
     raw_boxes: list[dict[str, Any]],
@@ -177,16 +211,95 @@ def enrich_fields_with_boxes(
     # Index pages by page_number
     page_map = {p.page_number: p for p in pages}
 
-    # Index model boxes by field name
+    # Index model boxes by field name and (field, page)
     box_map: dict[str, dict[str, Any]] = {}
+    box_by_page: dict[tuple[str, int], dict[str, Any]] = {}
     for b in raw_boxes:
         if isinstance(b, dict) and "field" in b:
             box_map[b["field"]] = b
+            box_by_page[(b["field"], int(b.get("page") or 1))] = b
 
     enriched_fields: list[dict[str, Any]] = []
+    pages_with_points: set[int] = set()
+
+    # Unpack key_points first so we know which pages already have granular structured points
+    raw_key_points = fields.get("key_points")
+    if isinstance(raw_key_points, list):
+        for idx, item in enumerate(raw_key_points):
+            if not isinstance(item, dict):
+                continue
+            item_key = str(item.get("key") or f"point_{idx + 1}").strip()
+            item_val = item.get("value")
+            if is_empty_field_value(item_val) or is_empty_field_value(item_key):
+                continue
+            item_page = int(item.get("page") or 1)
+            pages_with_points.add(item_page)
+            page_num, canvas_box, box_source = _resolve_field_bbox(
+                item_key,
+                item_val,
+                item_page,
+                box_map,
+                box_by_page,
+                page_map,
+                pages,
+            )
+            enriched_fields.append(
+                {
+                    "key": f"p{page_num}_{re.sub(r'[^a-zA-Z0-9_]+', '_', item_key.lower()).strip('_') or idx + 1}",
+                    "label": f"{item_key} (Page {page_num})",
+                    "value": item_val,
+                    "confidence": 0.98,
+                    "page": page_num,
+                    "bbox": canvas_box,
+                    "box_source": box_source,
+                }
+            )
 
     for key, val in fields.items():
+        if key in ("key_points", "tables"):
+            continue
         if is_empty_field_value(val):
+            continue
+
+        # 0. Surface per-page headings/summaries cleanly for multi-page documents
+        if key == "page_contents" and isinstance(val, list):
+            sorted_pages = sorted(
+                (p for p in val if isinstance(p, dict)),
+                key=lambda p: int(p.get("page") or 0),
+            )
+            for pc in sorted_pages:
+                p_num = int(pc.get("page") or 1)
+                heading = str(pc.get("heading") or "").strip()
+                md_body = str(pc.get("markdown") or "").strip()
+                summary_val = heading
+                if not summary_val and p_num not in pages_with_points and md_body:
+                    first_line = next(
+                        (ln.lstrip("#-* ").strip() for ln in md_body.splitlines() if ln.strip()),
+                        "",
+                    )
+                    summary_val = first_line[:180]
+                if not is_empty_field_value(summary_val):
+                    field_key = f"page_{p_num}_section"
+                    page_num, canvas_box, box_source = _resolve_field_bbox(
+                        field_key,
+                        summary_val,
+                        p_num,
+                        box_map,
+                        box_by_page,
+                        page_map,
+                        pages,
+                    )
+                    enriched_fields.append(
+                        {
+                            "key": field_key,
+                            "label": f"Page {page_num} Section",
+                            "value": summary_val,
+                            "confidence": 0.98,
+                            "page": page_num,
+                            "bbox": canvas_box,
+                            "box_source": box_source,
+                        }
+                    )
             continue
 
         # 1. Unpack additional_fields dynamically into first-class fields
@@ -196,25 +309,16 @@ def enrich_fields_with_boxes(
                     item_key = str(item.get("key", f"extra_{idx + 1}")).strip()
                     item_val = item.get("value")
                     if not is_empty_field_value(item_val) and not is_empty_field_value(item_key):
-                        add_box_meta = box_map.get(item_key)
-                        add_canvas_box = None
-                        add_box_source = None
-                        add_page_num = 1
-                        if add_box_meta:
-                            add_page_num = int(add_box_meta.get("page", 1))
-                            p_obj = page_map.get(add_page_num, pages[0] if pages else None)
-                            if p_obj:
-                                add_canvas_box = convert_box_2d_to_canvas(
-                                    add_box_meta.get("box_2d"),
-                                    p_obj.width_px,
-                                    p_obj.height_px,
-                                )
-                                if add_canvas_box:
-                                    add_canvas_box, add_box_source = snap_box_to_text_layer(
-                                        add_canvas_box,
-                                        item_val,
-                                        p_obj.text_layer,
-                                    )
+                        item_page = int(item.get("page") or 1)
+                        add_page_num, add_canvas_box, add_box_source = _resolve_field_bbox(
+                            item_key,
+                            item_val,
+                            item_page,
+                            box_map,
+                            box_by_page,
+                            page_map,
+                            pages,
+                        )
                         item_label = item_key.replace("_", " ").title()
                         enriched_fields.append(
                             {
@@ -332,30 +436,15 @@ def enrich_fields_with_boxes(
             continue
 
         # Look up bounding box
-        box_meta = box_map.get(key)
-        page_num = 1
-        canvas_box: dict[str, float] | None = None
-        box_source: str | None = None
-
-        if box_meta:
-            page_num = int(box_meta.get("page", 1))
-            page_obj = page_map.get(page_num, pages[0] if pages else None)
-
-            if page_obj:
-                raw_box_2d = box_meta.get("box_2d")
-                canvas_box = convert_box_2d_to_canvas(
-                    raw_box_2d,
-                    page_obj.width_px,
-                    page_obj.height_px,
-                )
-
-                if canvas_box:
-                    # Apply text layer snapping if digital text layer exists
-                    canvas_box, box_source = snap_box_to_text_layer(
-                        canvas_box,
-                        val_display,
-                        page_obj.text_layer,
-                    )
+        page_num, canvas_box, box_source = _resolve_field_bbox(
+            key,
+            val_display,
+            1,
+            box_map,
+            box_by_page,
+            page_map,
+            pages,
+        )
 
         label = key.replace("_", " ").title()
         enriched_fields.append(
