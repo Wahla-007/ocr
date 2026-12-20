@@ -699,4 +699,42 @@ async def test_notify_omniroute_fallback_formats_empty_timeout_and_retries_text_
     assert res.model_name == "opencode-zen/muse-ember-1.1-free"
 
 
+@pytest.mark.asyncio
+async def test_dr_watchdog_skips_false_alert_during_service_startup_grace(tmp_path: Path):
+    import scripts.dr_watchdog as dr
+
+    state_file = tmp_path / "dr_state.json"
+    alert_mock = AsyncMock(return_value=True)
+
+    probes_booting = {
+        "omniroute_api": {"ok": True, "detail": "HTTP 200"},
+        "opencode_relay": {"ok": True, "detail": "HTTP 200"},
+        "openocr_api_health": {"ok": False, "detail": "URLError: Connection refused"},
+        "openocr_web": {"ok": True, "detail": "HTTP 200"},
+    }
+    probes_ready = {
+        "omniroute_api": {"ok": True, "detail": "HTTP 200"},
+        "opencode_relay": {"ok": True, "detail": "HTTP 200"},
+        "openocr_api_health": {"ok": True, "detail": "HTTP 200"},
+        "openocr_web": {"ok": True, "detail": "HTTP 200"},
+    }
+
+    with (
+        patch.object(dr, "check_probes", side_effect=[probes_booting, probes_ready]),
+        patch.object(dr, "_is_unit_active", return_value=(True, "active")),
+        patch.object(dr, "_unit_uptime_seconds", return_value=2.0),
+        patch.object(dr, "STARTUP_REPROBE_DELAY_SECONDS", 0.0),
+        patch.object(dr, "_restart_unit") as restart_mock,
+        patch.object(dr, "check_disk_usage", return_value={"ok": True, "used_pct": 27.0, "free_gb": 90.0, "threshold_pct": 90.0}),
+        patch.object(dr, "notify_ops_event", alert_mock),
+        patch("worker.dlq.dlq_depth", AsyncMock(return_value=0)),
+    ):
+        report = await dr.run_watchdog_tick(auto_recover=True, state_path=state_file)
+
+    assert report["healthy"] is True
+    assert not restart_mock.called
+    assert alert_mock.await_count == 0
+
+
+
 

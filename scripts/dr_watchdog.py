@@ -59,6 +59,8 @@ OMNIROUTE_SQLITE = Path(
 )
 REMINDER_INTERVAL_SECONDS = 1800
 DISK_ALERT_THRESHOLD_PCT = 90.0
+STARTUP_GRACE_SECONDS = 20.0
+STARTUP_REPROBE_DELAY_SECONDS = 5.0
 
 
 def _probe_http(url: str, headers: dict[str, str] | None = None, timeout: float = 6.0) -> tuple[bool, str]:
@@ -85,6 +87,25 @@ def _is_unit_active(unit: str) -> tuple[bool, str]:
         return proc.returncode == 0 and state == "active", state
     except Exception as exc:
         return False, f"systemctl_error: {exc}"
+
+
+def _unit_uptime_seconds(unit: str) -> float | None:
+    """Returns seconds since the systemd unit entered active state, or None if unavailable."""
+    try:
+        proc = subprocess.run(
+            ["systemctl", "show", "-p", "ActiveEnterTimestampMonotonic", "--value", unit],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        raw = (proc.stdout or "").strip()
+        if proc.returncode == 0 and raw.isdigit():
+            enter_usec = int(raw)
+            if enter_usec > 0:
+                return max(0.0, time.monotonic() - (enter_usec / 1_000_000.0))
+    except Exception:
+        pass
+    return None
 
 
 def _restart_unit(unit: str) -> tuple[bool, str]:
@@ -182,6 +203,26 @@ async def run_watchdog_tick(
             extra_detail = f"; relay={probes['opencode_relay']['detail']}"
 
         healthy = unit_ok and probe_ok and extra_ok
+        if not healthy and unit_ok:
+            uptime_sec = _unit_uptime_seconds(unit)
+            if uptime_sec is not None and uptime_sec < STARTUP_GRACE_SECONDS:
+                logger.info(
+                    "%s is freshly started (uptime=%.1fs < %.0fs); re-probing in %.0fs before alerting.",
+                    unit,
+                    uptime_sec,
+                    STARTUP_GRACE_SECONDS,
+                    STARTUP_REPROBE_DELAY_SECONDS,
+                )
+                await asyncio.sleep(STARTUP_REPROBE_DELAY_SECONDS)
+                probes = check_probes()
+                if probe_name and probe_name in probes:
+                    probe_ok = bool(probes[probe_name]["ok"])
+                    probe_detail = str(probes[probe_name]["detail"])
+                if unit == "omniroute":
+                    extra_ok = bool(probes["opencode_relay"]["ok"])
+                    extra_detail = f"; relay={probes['opencode_relay']['detail']}"
+                healthy = unit_ok and probe_ok and extra_ok
+
         service_results[unit] = {
             "healthy": healthy,
             "systemd": unit_state,
