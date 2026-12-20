@@ -608,14 +608,20 @@ async def test_understand_preserves_omniroute_result_when_escalation_attempt_fai
 @pytest.mark.asyncio
 async def test_notify_omniroute_fallback_formats_empty_timeout_and_retries_text_llm(monkeypatch):
     """Empty exception messages (like httpx.ReadTimeout('')) must never yield a blank Failure Reason."""
+    from app.services import email as email_mod
+
     from providers.llm.alerts import notify_omniroute_fallback
     from providers.llm.omniroute_llm import OmniRouteLLMProvider
 
-    monkeypatch.setenv("OPS_ALERT_ENABLED", "true")
-    monkeypatch.setenv("ALERT_EMAIL", "abdulrehmanwahla845@gmail.com")
-    monkeypatch.setenv("SMTP_HOST", "smtp.gmail.com")
-    monkeypatch.setenv("SMTP_USER", "sender@example.com")
-    monkeypatch.setenv("SMTP_PASSWORD", "app-pass")
+    monkeypatch.setattr(email_mod.settings, "OPS_ALERT_ENABLED", True)
+    monkeypatch.setattr(email_mod.settings, "ALERT_EMAIL", "abdulrehmanwahla845@gmail.com")
+    monkeypatch.setattr(email_mod.settings, "SMTP_HOST", "smtp.example.com")
+    monkeypatch.setattr(email_mod.settings, "SMTP_PORT", 587)
+    monkeypatch.setattr(email_mod.settings, "SMTP_USER", "sender@example.com")
+    monkeypatch.setattr(email_mod.settings, "SMTP_PASSWORD", "app-pass")
+    monkeypatch.setattr(email_mod.settings, "SMTP_FROM_EMAIL", "sender@example.com")
+    monkeypatch.setattr(email_mod.settings, "SMTP_USE_TLS", True)
+    monkeypatch.setattr(email_mod.settings, "SMTP_USE_SSL", False)
 
     sent = []
 
