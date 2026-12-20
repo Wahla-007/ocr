@@ -131,6 +131,10 @@ async def get_current_user_and_session(
     db_session.last_seen_at = now
     await db.commit()
 
+    request.state.user_id = user.id
+    request.state.user_email = user.email
+    request.state.user_plan = user.plan
+
     return user, db_session
 
 
@@ -168,7 +172,11 @@ async def get_optional_user(
         res = await db.execute(stmt)
         row = res.first()
         if row and row[1].is_active:
-            return row[1]
+            u = row[1]
+            request.state.user_id = u.id
+            request.state.user_email = u.email
+            request.state.user_plan = u.plan
+            return u
 
         # Check API key if not a session
         from app.db.models import ApiKey
@@ -182,7 +190,11 @@ async def get_optional_user(
         key_res = await db.execute(key_stmt)
         api_key_obj = key_res.scalars().first()
         if api_key_obj and api_key_obj.user and api_key_obj.user.is_active:
-            return api_key_obj.user
+            u = api_key_obj.user
+            request.state.user_id = u.id
+            request.state.user_email = u.email
+            request.state.user_plan = u.plan
+            return u
     except Exception:
         pass
     return None

@@ -267,9 +267,9 @@ export default function PricingPage() {
                   <li>• HMAC Webhook dispatch</li>
                 </ul>
               </div>
-              <Link href="/signup">
+              <Link href={user ? "/billing" : "/signup"}>
                 <Button variant="primary" size="sm" className="w-full">
-                  Start Building
+                  {user ? "Buy Credits" : "Start Building"}
                 </Button>
               </Link>
             </div>
@@ -279,7 +279,9 @@ export default function PricingPage() {
               <div className="space-y-2">
                 <span className="font-mono text-xs uppercase text-[var(--ink-muted)] font-bold">Production</span>
                 <h3 className="font-serif text-xl font-bold text-[var(--ink-primary)]">Pro Scale</h3>
-                <div className="text-2xl font-mono font-bold text-[var(--ink-primary)]">$49 / month</div>
+                <div className="text-2xl font-mono font-bold text-[var(--ink-primary)]">
+                  {currency === "PKR" ? "₨ 13,700 / month" : "$49 / month"}
+                </div>
                 <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
                   Includes 60,000 monthly pages plus priority queue concurrency.
                 </p>
@@ -293,11 +295,11 @@ export default function PricingPage() {
               <Button
                 variant="secondary"
                 size="sm"
-                loading={loadingCode === "pro_monthly"}
-                onClick={() => handleCheckout("sub_pro_monthly_usd")}
+                loading={loadingCode === (currency === "PKR" ? "sub_pro_monthly_pkr" : "sub_pro_monthly_usd")}
+                onClick={() => handleCheckout(currency === "PKR" ? "sub_pro_monthly_pkr" : "sub_pro_monthly_usd")}
                 className="w-full"
               >
-                Subscribe Pro
+                Subscribe Pro (Safepay)
               </Button>
             </div>
 

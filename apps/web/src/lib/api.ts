@@ -76,9 +76,24 @@ export async function uploadAndExtract(
       const errPayload = await apiRes.json().catch(() => ({}));
       const errorObj = errPayload.error || errPayload;
       const msg = errorObj.message || errorObj.error || `HTTP ${apiRes.status}`;
-      const err = new Error(msg) as Error & { status?: number; code?: string };
+      const err = new Error(msg) as Error & {
+        status?: number;
+        code?: string;
+        credits_remaining?: number;
+        required?: number;
+        upgrade_url?: string;
+      };
       err.status = apiRes.status;
       err.code = errorObj.code;
+      if (typeof errorObj.credits_remaining === "number") {
+        err.credits_remaining = errorObj.credits_remaining;
+      }
+      if (typeof errorObj.required === "number") {
+        err.required = errorObj.required;
+      }
+      if (errorObj.upgrade_url) {
+        err.upgrade_url = errorObj.upgrade_url;
+      }
       throw err;
     }
   } catch (e: any) {

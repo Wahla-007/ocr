@@ -151,45 +151,15 @@ async def classify_and_extract(
     return classification, extraction
 
 
-async def understand_document_vision(
+async def _run_vision_escalation(
+    provider: VisionProvider,
+    policy: EscalationPolicy,
     pages: list[RasterPage],
-    schema_type: str | None = None,
-    vision_provider: VisionProvider | None = None,
-    escalation_policy: EscalationPolicy | None = None,
-    with_boxes: bool = True,
-) -> tuple[str, list[dict[str, Any]], VisionResult, list[ValidationIssue], float]:
-    """Executes Vision Understanding Pipeline (Stage 3 & Stage 4):
-
-    - Auto-classifies doc_type if not specified.
-    - Escalates models according to EscalationPolicy on deterministic errors.
-    - Validates business rules (MRZ check digits, arithmetic balance).
-    - Computes objective quality score.
-    - Enriches fields with bounding boxes and digital PDF text-layer snapping.
-    """
-    from worker.pipeline.bbox import enrich_fields_with_boxes
-    from worker.pipeline.escalation import EscalationPolicy
-    from worker.pipeline.quality import calculate_quality_score
-    from worker.validators import validate_document_fields
-
-    from providers.llm.factory import get_vision_provider
-
-    provider = vision_provider or get_vision_provider()
-    policy = escalation_policy or EscalationPolicy()
-
-    # 1. Resolve Document Type
-    resolved_type = schema_type
-    if not resolved_type or resolved_type.lower() == "auto":
-        try:
-            classification = await provider.classify(pages)
-            resolved_type = classification.doc_type
-            logger.info(
-                f"Vision model classified document as '{resolved_type}' (confidence={classification.confidence})"
-            )
-        except Exception as exc:
-            logger.warning(f"Vision classification failed, defaulting to 'invoice': {exc}")
-            resolved_type = "invoice"
-
-    # 2. Extraction with Escalation Policy Loop
+    doc_type: str,
+    with_boxes: bool,
+    validate_document_fields,
+) -> tuple[VisionResult, list[ValidationIssue], dict[str, Any], list[dict[str, Any]]]:
+    """Runs bounded model escalation across the configured vision model chain."""
     best_vision_result: VisionResult | None = None
     best_issues: list[ValidationIssue] = []
     raw_fields: dict[str, Any] = {}
@@ -204,7 +174,7 @@ async def understand_document_vision(
         try:
             vision_result = await provider.extract(
                 pages=pages,
-                doc_type=resolved_type,
+                doc_type=doc_type,
                 model=model_for_attempt,
                 with_boxes=with_boxes,
             )
@@ -214,8 +184,7 @@ async def understand_document_vision(
             raw_fields = extracted_data.get("fields", {})
             raw_boxes = extracted_data.get("boxes", [])
 
-            # Deterministic business validation
-            issues = validate_document_fields(resolved_type, raw_fields)
+            issues = validate_document_fields(doc_type, raw_fields)
             best_issues = issues
 
             has_error = any(i.severity == "error" for i in issues)
@@ -226,9 +195,7 @@ async def understand_document_vision(
                     f"escalating to '{next_model}'."
                 )
                 continue
-            else:
-                # Success or last allowed attempt
-                break
+            break
 
         except Exception as exc:
             logger.warning(f"Attempt {attempt + 1} failed with exception: {exc}")
@@ -238,6 +205,117 @@ async def understand_document_vision(
 
     if best_vision_result is None:
         raise RuntimeError("Vision extraction failed across all escalation attempts.")
+
+    return best_vision_result, best_issues, raw_fields, raw_boxes
+
+
+async def understand_document_vision(
+    pages: list[RasterPage],
+    schema_type: str | None = None,
+    vision_provider: VisionProvider | None = None,
+    escalation_policy: EscalationPolicy | None = None,
+    with_boxes: bool = True,
+    fallback_vision_provider: VisionProvider | None = None,
+    fallback_escalation_policy: EscalationPolicy | None = None,
+) -> tuple[str, list[dict[str, Any]], VisionResult, list[ValidationIssue], float]:
+    """Executes Vision Understanding Pipeline (Stage 3 & Stage 4):
+
+    - Auto-classifies doc_type if not specified.
+    - Escalates models according to EscalationPolicy on deterministic errors.
+    - Falls back to Gemini (with admin email alert) if primary OmniRoute fails.
+    - Validates business rules (MRZ check digits, arithmetic balance).
+    - Computes objective quality score.
+    - Enriches fields with bounding boxes and digital PDF text-layer snapping.
+    """
+    import asyncio
+
+    from worker.pipeline.bbox import enrich_fields_with_boxes
+    from worker.pipeline.escalation import EscalationPolicy
+    from worker.pipeline.quality import calculate_quality_score
+    from worker.validators import validate_document_fields
+
+    from providers.llm.alerts import notify_omniroute_fallback
+    from providers.llm.factory import get_gemini_fallback_vision_provider, get_vision_provider
+
+    provider = vision_provider or get_vision_provider()
+    policy = escalation_policy or EscalationPolicy()
+
+    fallback_pair: tuple[VisionProvider, EscalationPolicy] | None = None
+    if fallback_vision_provider is not None:
+        fallback_pair = (
+            fallback_vision_provider,
+            fallback_escalation_policy or EscalationPolicy(chain=["gemini-2.5-flash"]),
+        )
+    elif vision_provider is None:
+        gemini_fb = get_gemini_fallback_vision_provider()
+        if gemini_fb is not None:
+            fb_provider, fb_chain = gemini_fb
+            fallback_pair = (fb_provider, EscalationPolicy(chain=fb_chain))
+
+    # 1. Resolve Document Type
+    resolved_type = schema_type
+    classify_exc: Exception | None = None
+    if not resolved_type or resolved_type.lower() == "auto":
+        try:
+            classification = await provider.classify(pages)
+            resolved_type = classification.doc_type
+            logger.info(
+                f"Vision model classified document as '{resolved_type}' (confidence={classification.confidence})"
+            )
+        except Exception as exc:
+            classify_exc = exc
+            logger.warning(f"Vision classification failed, defaulting to 'invoice': {exc}")
+            resolved_type = "invoice"
+
+    # 2. Extraction with Escalation Policy Loop (+ Gemini Fallback if primary OmniRoute fails)
+    try:
+        best_vision_result, best_issues, raw_fields, raw_boxes = await _run_vision_escalation(
+            provider=provider,
+            policy=policy,
+            pages=pages,
+            doc_type=resolved_type,
+            with_boxes=with_boxes,
+            validate_document_fields=validate_document_fields,
+        )
+    except Exception as primary_exc:
+        if fallback_pair is None:
+            raise
+
+        fb_provider, fb_policy = fallback_pair
+        fb_model = fb_policy.get_model_for_attempt(0)
+        primary_base = getattr(provider, "base_url", "http://127.0.0.1:20128/v1")
+        primary_model = policy.get_model_for_attempt(0)
+        logger.error(
+            f"Primary vision provider failed ({primary_model} @ {primary_base}); "
+            f"invoking Gemini fallback ({fb_model}): {primary_exc}"
+        )
+        await asyncio.shield(
+            notify_omniroute_fallback(
+                stage="vision_pipeline",
+                primary_base_url=primary_base,
+                primary_model=primary_model,
+                fallback_model=fb_model,
+                error=primary_exc,
+                extra_details={"Pages": len(pages), "Requested Schema": schema_type or "auto"},
+            )
+        )
+
+        if classify_exc is not None and (not schema_type or schema_type.lower() == "auto"):
+            try:
+                fb_class = await fb_provider.classify(pages)
+                resolved_type = fb_class.doc_type
+                logger.info(f"Fallback vision classified document as '{resolved_type}'")
+            except Exception as fb_cls_exc:
+                logger.warning(f"Fallback classification failed, keeping '{resolved_type}': {fb_cls_exc}")
+
+        best_vision_result, best_issues, raw_fields, raw_boxes = await _run_vision_escalation(
+            provider=fb_provider,
+            policy=fb_policy,
+            pages=pages,
+            doc_type=resolved_type,
+            with_boxes=with_boxes,
+            validate_document_fields=validate_document_fields,
+        )
 
     # 3. Quality score calculation
     quality_score = calculate_quality_score(raw_fields, best_issues, doc_type=resolved_type)

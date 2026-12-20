@@ -10,8 +10,9 @@ import { DocumentProcessingLoader } from "../components/DocumentProcessingLoader
 import { ExtractionResult } from "../lib/types";
 import { uploadAndExtract } from "../lib/api";
 import { authApi } from "../lib/auth";
+import { billingApi } from "../lib/billing";
 import { SAMPLE_DOCUMENTS } from "../lib/samples";
-import { ShieldCheck, UploadCloud } from "lucide-react";
+import { CreditCard, Lock, ShieldCheck, UploadCloud, X } from "lucide-react";
 
 export default function PlaygroundPage() {
   const [isUploadedDoc, setIsUploadedDoc] = useState(false);
@@ -27,10 +28,20 @@ export default function PlaygroundPage() {
   // Pipeline Execution State
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [outputFormat, setOutputFormat] = useState<"json" | "markdown" | "text">("json");
   const [creditsBalance, setCreditsBalance] = useState<number | undefined>(undefined);
   const [userPlan, setUserPlan] = useState<string>("free");
   const [itemsProcessed, setItemsProcessed] = useState(1);
+  const [paywallError, setPaywallError] = useState<{
+    message: string;
+    code?: string;
+    creditsRemaining?: number;
+    required?: number;
+  } | null>(null);
+  const [paywallCurrency, setPaywallCurrency] = useState<"USD" | "PKR">("USD");
+  const [paywallCheckoutLoading, setPaywallCheckoutLoading] = useState<string | null>(null);
+  const [paywallCheckoutError, setPaywallCheckoutError] = useState<string | null>(null);
 
   // Sync credit balance with backend user session
   useEffect(() => {
@@ -75,6 +86,7 @@ export default function PlaygroundPage() {
     // 2. Clear old test preview demo result immediately: only show loader!
     setIsProcessing(true);
     setErrorMessage(null);
+    setErrorStatus(null);
     setResult(null);
     setUploadedPreviewUrl(null);
     setSelectedFieldKey(null);
@@ -109,10 +121,42 @@ export default function PlaygroundPage() {
         URL.revokeObjectURL(localObjUrl);
       }
       setIsUploadedDoc(false);
-      setErrorMessage(err?.message || "Document extraction failed.");
+      const status = typeof err?.status === "number" ? err.status : null;
+      setErrorStatus(status);
+      setErrorMessage(
+        status === 504
+          ? "HTTP 504 — Extraction timed out before finishing. No credits were deducted; please try again."
+          : err?.message || "Document extraction failed."
+      );
+      if (err?.status === 402) {
+        setPaywallCheckoutError(null);
+        setPaywallError({
+          message: err?.message || "Credits exhausted. Upgrade or top up via Safepay.",
+          code: err?.code,
+          creditsRemaining:
+            typeof err?.credits_remaining === "number" ? err.credits_remaining : creditsBalance,
+          required: err?.required,
+        });
+      }
       setResult(SAMPLE_DOCUMENTS[0].result as any);
     } finally {
       setIsProcessing(false);
+    }
+  };
+
+  const handlePaywallCheckout = async (planCode: string) => {
+    setPaywallCheckoutError(null);
+    setPaywallCheckoutLoading(planCode);
+    try {
+      const res = await billingApi.checkout(planCode);
+      if (res?.checkout_url) {
+        window.location.href = res.checkout_url;
+      } else {
+        throw new Error("Missing Safepay checkout URL.");
+      }
+    } catch (err: any) {
+      setPaywallCheckoutError(err?.message || "Unable to start Safepay checkout.");
+      setPaywallCheckoutLoading(null);
     }
   };
 
@@ -120,6 +164,7 @@ export default function PlaygroundPage() {
   const handleSampleSelected = (sample: any) => {
     setIsUploadedDoc(false);
     setErrorMessage(null);
+    setErrorStatus(null);
     setActiveSampleId(sample.id);
     setActiveFileName(sample.fileName || sample.title);
     setIsProcessing(true);
@@ -156,16 +201,200 @@ export default function PlaygroundPage() {
           >
             <span className="truncate">{errorMessage}</span>
             <div className="flex items-center gap-3 shrink-0">
-              <Link href="/pricing" className="underline font-semibold hover:opacity-80">
-                Upgrade Plan
-              </Link>
+              {errorStatus === 402 ? (
+                typeof creditsBalance === "number" ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPaywallError({
+                        message: errorMessage,
+                        creditsRemaining: creditsBalance,
+                      })
+                    }
+                    className="underline font-semibold hover:opacity-80"
+                  >
+                    Buy Credits (Safepay)
+                  </button>
+                ) : (
+                  <Link href="/pricing" className="underline font-semibold hover:opacity-80">
+                    Upgrade Plan
+                  </Link>
+                )
+              ) : null}
               <button
                 type="button"
-                onClick={() => setErrorMessage(null)}
+                onClick={() => {
+                  setErrorMessage(null);
+                  setErrorStatus(null);
+                }}
                 className="opacity-70 hover:opacity-100"
               >
                 Dismiss
               </button>
+            </div>
+          </div>
+        )}
+        {paywallError && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Credits & Plan Paywall"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          >
+            <div className="w-full max-w-md rounded-sm border border-[var(--line-strong)] bg-[var(--surface-base)] text-[var(--ink-primary)] shadow-2xl p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 rounded-sm bg-purple-500/10 text-purple-600 dark:text-[#9281f7]">
+                    <Lock className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="font-serif text-lg font-bold">Credits Required</h2>
+                    <p className="font-mono text-[11px] text-[var(--ink-muted)]">
+                      {typeof paywallError.creditsRemaining === "number"
+                        ? `${paywallError.creditsRemaining.toLocaleString()} credits remaining`
+                        : "Free trial limit reached"}
+                      {paywallError.required ? ` • ${paywallError.required} required` : ""}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPaywallError(null)}
+                  className="p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  aria-label="Close paywall modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
+                {paywallError.message}
+              </p>
+
+              {paywallCheckoutError && (
+                <div className="p-2.5 rounded-sm border border-red-500/40 bg-red-500/10 text-xs text-red-600 dark:text-red-300 font-mono">
+                  {paywallCheckoutError}
+                </div>
+              )}
+
+              {typeof creditsBalance === "number" ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                      Safepay Instant Checkout
+                    </span>
+                    <div className="flex items-center rounded-sm border border-[var(--line-strong)] bg-[var(--surface-subtle)] p-0.5 text-[11px] font-mono">
+                      <button
+                        type="button"
+                        onClick={() => setPaywallCurrency("USD")}
+                        className={`px-2 py-0.5 rounded-sm ${
+                          paywallCurrency === "USD"
+                            ? "bg-[var(--surface-base)] font-bold text-[var(--ink-primary)]"
+                            : "text-[var(--ink-muted)]"
+                        }`}
+                      >
+                        USD ($)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPaywallCurrency("PKR")}
+                        className={`px-2 py-0.5 rounded-sm ${
+                          paywallCurrency === "PKR"
+                            ? "bg-[var(--surface-base)] font-bold text-[var(--ink-primary)]"
+                            : "text-[var(--ink-muted)]"
+                        }`}
+                      >
+                        PKR (₨)
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={paywallCheckoutLoading !== null}
+                    onClick={() =>
+                      handlePaywallCheckout(
+                        paywallCurrency === "PKR" ? "pack_starter_pkr" : "pack_starter_usd"
+                      )
+                    }
+                    className="w-full flex items-center justify-between px-4 py-3 rounded-sm border border-[var(--line-strong)] hover:border-[#9281f7] bg-[var(--surface-subtle)] text-left transition-colors disabled:opacity-60"
+                  >
+                    <div>
+                      <div className="text-sm font-bold flex items-center gap-1.5">
+                        <CreditCard className="w-3.5 h-3.5 text-[#9281f7]" />
+                        Starter Pack — 3,000 Credits
+                      </div>
+                      <div className="text-[11px] font-mono text-[var(--ink-muted)]">
+                        One-time top-up • Credits never expire
+                      </div>
+                    </div>
+                    <span className="font-mono text-sm font-bold">
+                      {paywallCheckoutLoading?.startsWith("pack_starter")
+                        ? "Redirecting..."
+                        : paywallCurrency === "PKR"
+                          ? "₨ 2,800"
+                          : "$10.00"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={paywallCheckoutLoading !== null}
+                    onClick={() =>
+                      handlePaywallCheckout(
+                        paywallCurrency === "PKR" ? "sub_pro_monthly_pkr" : "sub_pro_monthly_usd"
+                      )
+                    }
+                    className="w-full flex items-center justify-between px-4 py-3 rounded-sm border-2 border-[#9281f7] bg-purple-500/10 text-left transition-colors disabled:opacity-60"
+                  >
+                    <div>
+                      <div className="text-sm font-bold">Pro Scale — 60,000 Credits / mo</div>
+                      <div className="text-[11px] font-mono text-[var(--ink-muted)]">
+                        Priority queue • Full API & Light Table
+                      </div>
+                    </div>
+                    <span className="font-mono text-sm font-bold text-purple-600 dark:text-[#baa7ff]">
+                      {paywallCheckoutLoading?.startsWith("sub_pro")
+                        ? "Redirecting..."
+                        : paywallCurrency === "PKR"
+                          ? "₨ 13,700/mo"
+                          : "$49/mo"}
+                    </span>
+                  </button>
+
+                  <div className="flex items-center justify-between pt-1 text-xs font-mono">
+                    <Link
+                      href="/billing"
+                      onClick={() => setPaywallError(null)}
+                      className="underline text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                    >
+                      View All Packs & Ledger
+                    </Link>
+                    <Link
+                      href="/pricing"
+                      onClick={() => setPaywallError(null)}
+                      className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                    >
+                      Compare Plans
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                  <Link
+                    href="/signup"
+                    className="flex-1 text-center px-4 py-2.5 rounded-sm bg-[#9281f7] text-black font-mono text-xs font-bold hover:opacity-90"
+                  >
+                    Sign Up Free (+10 Credits)
+                  </Link>
+                  <Link
+                    href="/login"
+                    className="flex-1 text-center px-4 py-2.5 rounded-sm border border-[var(--line-strong)] font-mono text-xs font-bold hover:bg-[var(--surface-subtle)]"
+                  >
+                    Sign In
+                  </Link>
+                </div>
+              )}
             </div>
           </div>
         )}

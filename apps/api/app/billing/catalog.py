@@ -156,6 +156,47 @@ CATALOG: dict[str, CatalogItem] = {
         interval="year",
         description="Annual local PKR subscription with 20% savings.",
     ),
+    # --- PRO SCALE TIERS ---
+    "sub_pro_monthly_usd": CatalogItem(
+        code="sub_pro_monthly_usd",
+        name="Pro Scale (Monthly)",
+        type="subscription",
+        price_minor=4900,  # $49.00
+        currency="USD",
+        credits=60000,
+        interval="month",
+        description="Production tier with 60,000 monthly pages and priority queue concurrency.",
+    ),
+    "sub_pro_annual_usd": CatalogItem(
+        code="sub_pro_annual_usd",
+        name="Pro Scale (Annual)",
+        type="subscription",
+        price_minor=46800,  # $468.00 ($39/mo billed annually)
+        currency="USD",
+        credits=720000,
+        interval="year",
+        description="Annual Pro Scale tier with 720,000 extraction pages per year.",
+    ),
+    "sub_pro_monthly_pkr": CatalogItem(
+        code="sub_pro_monthly_pkr",
+        name="Pro Scale (Monthly PKR)",
+        type="subscription",
+        price_minor=1370000,  # Rs 13,700.00
+        currency="PKR",
+        credits=60000,
+        interval="month",
+        description="Production tier via Pakistani local card/bank settlement (60,000 pages/mo).",
+    ),
+    "sub_pro_annual_pkr": CatalogItem(
+        code="sub_pro_annual_pkr",
+        name="Pro Scale (Annual PKR)",
+        type="subscription",
+        price_minor=13152000,  # Rs 131,520.00
+        currency="PKR",
+        credits=720000,
+        interval="year",
+        description="Annual Pro Scale PKR plan with 720,000 extraction pages per year.",
+    ),
 }
 
 

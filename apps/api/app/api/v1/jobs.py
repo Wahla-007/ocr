@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 import httpx
 import redis.asyncio as aioredis
 from app.api.v1.auth import get_optional_user
+from app.billing.ledger import get_user_credit_balance
 from app.config import settings
 from app.db.models import Job, Result, User
 from app.db.session import get_db
@@ -40,6 +41,7 @@ from fastapi import (
     Depends,
     File,
     Header,
+    HTTPException,
     Query,
     Request,
     Response,
@@ -304,7 +306,33 @@ async def extract_document(
             return job_resp
         return JobCreatedResponse(id=job_id, status="done")
 
-    # 3. New Job: create in 'queued' status
+    # 3. Enforce paywall / credit balance for authenticated users before queuing a new paid job
+    if user is not None and settings.BILLING_ENABLED:
+        pages_required = 1
+        if mime == "application/pdf" and content_bytes:
+            try:
+                import pypdfium2 as pdfium
+
+                pages_required = max(1, len(pdfium.PdfDocument(content_bytes)))
+            except Exception:
+                pages_required = 1
+
+        credit_balance = await get_user_credit_balance(db, user.id)
+        if credit_balance < pages_required:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail={
+                    "code": "INSUFFICIENT_CREDITS",
+                    "message": (
+                        f"Insufficient credits: {credit_balance} available, {pages_required} required. "
+                        "Top up credits or subscribe via Safepay at /billing."
+                    ),
+                    "credit_balance": credit_balance,
+                    "required": pages_required,
+                },
+            )
+
+    # 4. New Job: create in 'queued' status
     job = Job(
         id=job_id,
         user_id=user_id,

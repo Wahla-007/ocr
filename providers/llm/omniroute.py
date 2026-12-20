@@ -17,6 +17,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import time
 from collections.abc import Sequence
 from typing import Any
@@ -44,8 +45,8 @@ logger = logging.getLogger(__name__)
 
 # Default network configuration
 DEFAULT_BASE_URL = "http://127.0.0.1:20128/v1"
-DEFAULT_TIMEOUT_SECONDS = 90.0
-MAX_NETWORK_RETRIES = 3
+DEFAULT_TIMEOUT_SECONDS = float(os.environ.get("OMNIROUTE_TIMEOUT_SECONDS", "35.0"))
+MAX_NETWORK_RETRIES = int(os.environ.get("OMNIROUTE_MAX_NETWORK_RETRIES", "2"))
 INITIAL_BACKOFF_SECONDS = 1.0
 
 
@@ -147,11 +148,12 @@ class OmniRouteVisionProvider:
 
             except APIError as err:
                 last_exception = err
+                status_code = getattr(err, "status_code", None)
                 # If strict json_schema was rejected by upstream route, fallback to json_object mode
                 if current_format.get("type") == "json_schema" and (
                     "schema" in str(err).lower()
                     or "response_format" in str(err).lower()
-                    or err.status_code == 400
+                    or status_code == 400
                 ):
                     logger.warning(
                         "Upstream model rejected strict json_schema mode; "
@@ -160,11 +162,11 @@ class OmniRouteVisionProvider:
                     current_format = {"type": "json_object"}
                     continue
 
-                if err.status_code and err.status_code >= 500:
+                if status_code is None or status_code >= 500:
                     backoff = INITIAL_BACKOFF_SECONDS * (2 ** (attempt - 1))
                     logger.warning(
-                        f"OmniRoute 5xx error (attempt {attempt}/{MAX_NETWORK_RETRIES}), "
-                        f"retrying in {backoff:.1f}s: {err.message}"
+                        f"OmniRoute connection/5xx error (attempt {attempt}/{MAX_NETWORK_RETRIES}), "
+                        f"retrying in {backoff:.1f}s: {err}"
                     )
                     await asyncio.sleep(backoff)
                 else:

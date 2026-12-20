@@ -114,3 +114,17 @@ Document extraction platforms in enterprise and defense environments often run i
 
 ### 4. Verdict: DO IT (Option B)
 Bundle 100% local WOFF2 font files using `next/font/local`. No third-party font CDNs.
+
+---
+
+## ADR 006: Local OmniRoute Gateway First, Gemini Fallback with Ops Alerting, DLQ & DR Watchdog
+
+### 1. Problem
+Pointing `OMNIROUTE_BASE_URL` directly at `generativelanguage.googleapis.com` bypassed OmniRoute entirely and tied all traffic to a single `GEMINI_API_KEY`. Production needed local OmniRoute free-tier routing first, resilient Gemini fallback with instant alert notifications, persistent DLQ + retry handling for failed worker jobs, and automated disaster recovery monitoring + backups.
+
+### 2. Alternatives
+- **Option A:** Continue pointing directly at Google Generative AI API with no gateway, no DLQ, and no systemd watchdog.
+- **Option B:** Run OmniRoute (`127.0.0.1:20128`) + OpenCode Bun free-tier relay (`127.0.0.1:20199`) configured with active keyless/free vision and text combos (`openocr-vision`, `openocr-text`), reserve `GEMINI_API_KEY` strictly as automatic fallback with zero-knowledge SMTP alerts to `ALERT_EMAIL`, persist unrecoverable worker failures into Redis DLQ (`openocr:dlq*`), and run a systemd DR watchdog/backup timer (`openocr-dr-watchdog.timer`, `openocr-dr-backup.timer`).
+
+### 3. Verdict: DO IT (Option B)
+All primary AI processing routes through loopback OmniRoute free tiers (`$0` upstream cost), while Gemini fallback + email alerts, worker DLQ replay, and DR auto-recovery provide resilience without altering air-gapped (`PROVIDER=ollama`) deployments.

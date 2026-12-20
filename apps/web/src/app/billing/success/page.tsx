@@ -16,7 +16,12 @@ import {
 
 function SuccessContent() {
   const searchParams = useSearchParams();
-  const orderId = searchParams.get("order_id");
+  const rawOrderId =
+    searchParams.get("order_id") ||
+    searchParams.get("orderId") ||
+    searchParams.get("tracker");
+  // Safepay can append ?order_id=... onto redirect_url even if a query param already existed
+  const orderId = rawOrderId ? rawOrderId.split("?")[0].split("&")[0].trim() : null;
 
   const [order, setOrder] = useState<OrderData | null>(null);
   const [loading, setLoading] = useState(true);

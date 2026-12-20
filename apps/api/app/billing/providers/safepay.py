@@ -77,31 +77,32 @@ class SafepayProvider(PaymentProvider):
         endpoint = f"{self.api_base_url}/order/v1/init"
 
         # If live credentials not configured (mock/local dev), generate fallback token
-        if not self.api_key or self.api_key.startswith("test_") or "placeholder" in self.api_key:
+        is_placeholder_key = (
+            not self.api_key
+            or self.api_key.startswith("test_")
+            or "placeholder" in self.api_key
+            or "example" in self.api_key
+            or self.api_key == "sec_sandbox_test_key_openocr"
+        )
+        if is_placeholder_key:
             tracker_token = f"track_test_{order_id}_{amount_minor}"
         else:
-            try:
-                async with httpx.AsyncClient(timeout=10.0) as client:
-                    resp = await client.post(
-                        endpoint,
-                        json=init_payload,
-                        headers={"Content-Type": "application/json"},
-                    )
-                    if resp.status_code != 200:
-                        logger.error(f"Safepay order init failed: {resp.status_code} - {resp.text}")
-                        raise RuntimeError(
-                            f"Safepay initialization failed with status {resp.status_code}"
-                        )
-
-                    data = resp.json().get("data", {})
-                    tracker_token = data.get("token")
-                    if not tracker_token:
-                        raise RuntimeError("Safepay response missing tracker token")
-            except Exception as exc:
-                logger.warning(
-                    f"Error calling Safepay API ({exc!r}), using simulated tracker for development."
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    endpoint,
+                    json=init_payload,
+                    headers={"Content-Type": "application/json"},
                 )
-                tracker_token = f"track_dev_{order_id}_{amount_minor}"
+                if resp.status_code != 200:
+                    logger.error(f"Safepay order init failed: {resp.status_code} - {resp.text}")
+                    raise RuntimeError(
+                        f"Safepay initialization failed with status {resp.status_code}"
+                    )
+
+                data = resp.json().get("data", {})
+                tracker_token = data.get("token")
+                if not tracker_token:
+                    raise RuntimeError("Safepay response missing tracker token")
 
         # Construct official Safepay hosted checkout redirect URL
         checkout_url = self._build_checkout_url(
@@ -128,10 +129,12 @@ class SafepayProvider(PaymentProvider):
     ) -> str:
         """Constructs official Safepay hosted checkout redirect URL with beacon token."""
         query_params = {
+            "env": self.env,
             "beacon": beacon_token,
             "order_id": order_id,
             "source": "custom",
             "webhooks": "true",
+            "redirect_url": success_url,
             "success_url": success_url,
             "cancel_url": cancel_url,
         }
@@ -171,35 +174,49 @@ class SafepayProvider(PaymentProvider):
                         "Content-Type": "application/json",
                     },
                 )
+                payload: dict[str, Any] = {}
                 if resp.status_code == 200:
                     payload = resp.json()
-                    data = payload.get("data", {})
-                    state = (data.get("state") or data.get("status") or "").upper()
-                    is_paid = state in {"PAID", "COMPLETED", "SETTLED"}
-                    amount_major = float(data.get("amount", 0.0))
-                    amount_minor = int(round(amount_major * 100))
-                    currency = data.get("currency", "USD").upper()
-
-                    return PaymentStatusResult(
-                        is_paid=is_paid,
-                        status="paid" if is_paid else "pending",
-                        amount_minor=amount_minor,
-                        currency=currency,
-                        provider_ref=provider_ref,
-                        raw_response=payload,
-                    )
                 else:
-                    logger.warning(
-                        f"Safepay status reporter returned {resp.status_code} for tracker {provider_ref}"
+                    # Fallback to /order/v1/{tracker} for active/unsettled trackers
+                    order_resp = await client.get(
+                        f"{self.api_base_url}/order/v1/{provider_ref}",
+                        headers={
+                            "X-SFPY-MERCHANT-SECRET": self.v1_secret,
+                            "Content-Type": "application/json",
+                        },
                     )
-                    return PaymentStatusResult(
-                        is_paid=False,
-                        status="pending",
-                        amount_minor=0,
-                        currency="USD",
-                        provider_ref=provider_ref,
-                        raw_response={"error": resp.text},
-                    )
+                    if order_resp.status_code == 200:
+                        payload = order_resp.json()
+                    else:
+                        logger.warning(
+                            f"Safepay status reporter returned {resp.status_code} and order lookup returned {order_resp.status_code} for tracker {provider_ref}"
+                        )
+                        return PaymentStatusResult(
+                            is_paid=False,
+                            status="pending",
+                            amount_minor=0,
+                            currency="USD",
+                            provider_ref=provider_ref,
+                            raw_response={"error": resp.text},
+                        )
+
+                data = payload.get("data", {})
+                state = (data.get("state") or data.get("status") or "").upper()
+                is_paid = state in {"PAID", "COMPLETED", "SETTLED", "TRACKER_ENDED"}
+                is_failed = state in {"FAILED", "CANCELLED", "CANCELED", "TRACKER_CANCELLED"}
+                amount_major = float(data.get("amount", 0.0))
+                amount_minor = int(round(amount_major * 100))
+                currency = str(data.get("currency") or "USD").upper()
+
+                return PaymentStatusResult(
+                    is_paid=is_paid,
+                    status="paid" if is_paid else ("failed" if is_failed else "pending"),
+                    amount_minor=amount_minor,
+                    currency=currency,
+                    provider_ref=provider_ref,
+                    raw_response=payload,
+                )
         except Exception as exc:
             logger.error(f"Error fetching Safepay status for {provider_ref}: {exc!r}")
             return PaymentStatusResult(

@@ -6,7 +6,44 @@ import os from "os";
 import { validateApiKey, deductCredits, enforcePageLimits, DEFAULT_COST_PER_PAGE_USD } from "@/lib/keys";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 300;
+export const maxDuration = 600;
+
+async function reportServerErrorToDlq(params: {
+  fastApiUrl: string;
+  httpStatus: number;
+  errorCode: string;
+  errorMessage: string;
+  sessionUser?: { id?: string; email?: string; plan?: string; credit_balance?: number } | null;
+  filename?: string;
+  debugConsole?: string;
+}) {
+  try {
+    await fetch(`${params.fastApiUrl}/v1/internal/dlq`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "OpenOCR-Web",
+        "X-Internal-Secret": process.env.API_SECRET_KEY || "",
+      },
+      body: JSON.stringify({
+        source: "web_api",
+        endpoint: "POST /api/v1/extract",
+        http_status: params.httpStatus,
+        error_code: params.errorCode,
+        error_message: params.errorMessage.slice(0, 1500),
+        user_id: params.sessionUser?.id || null,
+        user_email: params.sessionUser?.email || null,
+        user_plan: params.sessionUser?.plan || null,
+        filename: params.filename || null,
+        debug_console: (params.debugConsole || "").slice(-6000),
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(4000),
+    });
+  } catch {
+    // Never mask primary HTTP response if DLQ reporting itself fails
+  }
+}
 
 export async function POST(req: NextRequest) {
   const startTime = Date.now();
@@ -20,13 +57,24 @@ export async function POST(req: NextRequest) {
   const fastApiUrl = (process.env.FASTAPI_INTERNAL_URL || "http://127.0.0.1:8001").replace(/\/$/, "");
 
   let sessionBilling: { user_plan: string; credit_balance: number } | null = null;
+  let sessionUser: { id?: string; email?: string; plan?: string; credit_balance?: number } | null = null;
   if (hasSessionCookie && cookieHeader) {
     try {
-      const statusRes = await fetch(`${fastApiUrl}/v1/billing/status`, {
-        method: "GET",
-        headers: { cookie: cookieHeader },
-        cache: "no-store",
-      });
+      const [statusRes, meRes] = await Promise.all([
+        fetch(`${fastApiUrl}/v1/billing/status`, {
+          method: "GET",
+          headers: { cookie: cookieHeader },
+          cache: "no-store",
+        }),
+        fetch(`${fastApiUrl}/v1/auth/me`, {
+          method: "GET",
+          headers: { cookie: cookieHeader },
+          cache: "no-store",
+        }).catch(() => null),
+      ]);
+      if (meRes && meRes.ok) {
+        sessionUser = await meRes.json().catch(() => null);
+      }
       if (statusRes.ok) {
         sessionBilling = await statusRes.json();
         if ((sessionBilling?.credit_balance ?? 0) <= 0) {
@@ -101,10 +149,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  let originalFileName = "document.jpg";
   try {
     const contentType = req.headers.get("content-type") || "";
     let tempFilePath = "";
-    let originalFileName = "document.jpg";
     let fileBuffer: Buffer | null = null;
     let format = req.nextUrl.searchParams.get("format") || "json";
 
@@ -175,9 +223,34 @@ export async function POST(req: NextRequest) {
       ? Math.min(500, Math.max(1, sessionBilling.credit_balance))
       : auth?.record?.maxPagesPerItem || 2;
 
-    const result = await new Promise<{ stdout: string; stderr: string; code: number }>((resolve) => {
+    const result = await new Promise<{ stdout: string; stderr: string; code: number; aborted?: boolean }>((resolve) => {
       let stdout = "";
       let stderr = "";
+      let settled = false;
+      const finish = (res: { stdout: string; stderr: string; code: number; aborted?: boolean }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutHandle);
+        req.signal?.removeEventListener("abort", onAbort);
+        resolve(res);
+      };
+
+      let proc: ReturnType<typeof spawn> | null = null;
+      const onAbort = () => {
+        try {
+          proc?.kill("SIGTERM");
+        } catch {}
+        finish({ stdout, stderr: "Client aborted request before extraction completed.", code: 1, aborted: true });
+      };
+      req.signal?.addEventListener("abort", onAbort, { once: true });
+
+      const timeoutHandle = setTimeout(() => {
+        try {
+          proc?.kill("SIGKILL");
+        } catch {}
+        finish({ stdout, stderr: "Extraction timed out.", code: 1, aborted: true });
+      }, 540_000);
+
       try {
         const pythonPath = [
           resolvedRoot,
@@ -185,7 +258,7 @@ export async function POST(req: NextRequest) {
           path.join(resolvedRoot, "providers"),
         ].join(path.delimiter);
 
-        const proc = spawn(pythonExe, [cliScript, tempFilePath, "--max-pages", String(maxPages)], {
+        proc = spawn(pythonExe, [cliScript, tempFilePath, "--max-pages", String(maxPages)], {
           cwd: resolvedRoot,
           env: {
             ...process.env,
@@ -193,23 +266,23 @@ export async function POST(req: NextRequest) {
           },
         });
 
-        proc.stdout.on("data", (d) => {
+        proc.stdout?.on("data", (d) => {
           stdout += d.toString();
         });
 
-        proc.stderr.on("data", (d) => {
+        proc.stderr?.on("data", (d) => {
           stderr += d.toString();
         });
 
         proc.on("error", (err) => {
-          resolve({ stdout, stderr: err.message, code: 1 });
+          finish({ stdout, stderr: err.message, code: 1 });
         });
 
         proc.on("close", (code) => {
-          resolve({ stdout, stderr, code: code ?? 0 });
+          finish({ stdout, stderr, code: code ?? 0 });
         });
       } catch (err: any) {
-        resolve({ stdout: "", stderr: err?.message || "Spawn failed", code: 1 });
+        finish({ stdout: "", stderr: err?.message || "Spawn failed", code: 1 });
       }
     });
 
@@ -220,7 +293,37 @@ export async function POST(req: NextRequest) {
       }
     } catch {}
 
+    if (result.aborted || req.signal?.aborted) {
+      await reportServerErrorToDlq({
+        fastApiUrl,
+        httpStatus: 504,
+        errorCode: "GATEWAY_TIMEOUT",
+        errorMessage: "Document extraction timed out or client disconnected before completion.",
+        sessionUser: sessionUser || (sessionBilling ? { plan: sessionBilling.user_plan } : null),
+        filename: originalFileName,
+        debugConsole: [result.stderr, result.stdout.slice(-1500)].filter(Boolean).join("\n"),
+      });
+      return NextResponse.json(
+        {
+          error: {
+            code: "GATEWAY_TIMEOUT",
+            message: "Document extraction timed out before completing. No credits were charged.",
+          },
+        },
+        { status: 504 }
+      );
+    }
+
     if (result.code !== 0) {
+      await reportServerErrorToDlq({
+        fastApiUrl,
+        httpStatus: 500,
+        errorCode: "CLI_EXTRACTION_FAILED",
+        errorMessage: `extract_cli.py exited with code ${result.code}`,
+        sessionUser: sessionUser || (sessionBilling ? { plan: sessionBilling.user_plan } : null),
+        filename: originalFileName,
+        debugConsole: [result.stderr, result.stdout.slice(-1500)].filter(Boolean).join("\n"),
+      });
       return NextResponse.json(
         { error: "Document extraction failed", details: result.stderr },
         { status: 500 }
@@ -248,6 +351,15 @@ export async function POST(req: NextRequest) {
     }
 
     if (!jsonStr) {
+      await reportServerErrorToDlq({
+        fastApiUrl,
+        httpStatus: 500,
+        errorCode: "INVALID_CLI_OUTPUT",
+        errorMessage: "extract_cli.py did not return demarcated JSON output",
+        sessionUser: sessionUser || (sessionBilling ? { plan: sessionBilling.user_plan } : null),
+        filename: originalFileName,
+        debugConsole: [result.stderr, result.stdout.slice(-1500)].filter(Boolean).join("\n"),
+      });
       return NextResponse.json(
         { error: "Invalid CLI JSON output", raw: result.stdout, stderr: result.stderr },
         { status: 500 }
@@ -331,6 +443,17 @@ export async function POST(req: NextRequest) {
       if (!consumeRes.ok) {
         const errPayload = await consumeRes.json().catch(() => ({}));
         const errObj = errPayload.error || errPayload.detail || {};
+        if (consumeRes.status >= 500) {
+          await reportServerErrorToDlq({
+            fastApiUrl,
+            httpStatus: consumeRes.status,
+            errorCode: errObj.code || "BILLING_CONSUME_5XX",
+            errorMessage: errObj.message || `Billing consume returned HTTP ${consumeRes.status}`,
+            sessionUser: sessionUser || (sessionBilling ? { plan: sessionBilling.user_plan } : null),
+            filename: originalFileName,
+            debugConsole: JSON.stringify(errPayload),
+          });
+        }
         return NextResponse.json(
           {
             error: {
@@ -443,6 +566,15 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(payload, { headers: responseHeaders });
   } catch (err: any) {
+    await reportServerErrorToDlq({
+      fastApiUrl,
+      httpStatus: 500,
+      errorCode: "WEB_ROUTE_UNHANDLED_ERROR",
+      errorMessage: err?.message || "Unhandled exception in /api/v1/extract",
+      sessionUser: sessionUser || (sessionBilling ? { plan: sessionBilling.user_plan } : null),
+      filename: originalFileName,
+      debugConsole: err?.stack || String(err),
+    });
     return NextResponse.json(
       { error: err.message || "Internal server error" },
       { status: 500 }

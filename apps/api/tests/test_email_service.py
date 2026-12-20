@@ -109,3 +109,68 @@ async def test_email_smtp_failure_returns_false_without_raising(monkeypatch):
         ok = await EmailService.send_payment_failed_email("bob@example.com", "card_declined")
 
     assert ok is False
+
+
+@pytest.mark.asyncio
+async def test_email_templates_match_openocr_light_table_design_and_escape_html(monkeypatch):
+    from app.services import email as email_mod
+
+    monkeypatch.setattr(email_mod.settings, "SMTP_HOST", "smtp.example.com")
+    monkeypatch.setattr(email_mod.settings, "SMTP_PORT", 587)
+    monkeypatch.setattr(email_mod.settings, "SMTP_USER", "ops@example.com")
+    monkeypatch.setattr(email_mod.settings, "SMTP_PASSWORD", "pw")
+    monkeypatch.setattr(email_mod.settings, "SMTP_FROM_EMAIL", "ops@example.com")
+    monkeypatch.setattr(email_mod.settings, "SMTP_USE_TLS", True)
+    monkeypatch.setattr(email_mod.settings, "SMTP_USE_SSL", False)
+    monkeypatch.setattr(email_mod.settings, "APP_PUBLIC_URL", "http://172.198.59.158")
+
+    mock_server = MagicMock()
+    mock_smtp_cls = MagicMock()
+    mock_smtp_cls.return_value.__enter__.return_value = mock_server
+
+    with patch("app.services.email.smtplib.SMTP", mock_smtp_cls):
+        assert await EmailService.send_verification_email("user@example.com", "tok_verify_1") is True
+        verify_html = mock_server.send_message.call_args[0][0].get_body(
+            preferencelist=("html",)
+        ).get_content()
+
+        assert (
+            await EmailService.send_payment_receipt_email(
+                "user@example.com",
+                "INV-2026-888",
+                "$19.00 USD",
+                "Pro Monthly",
+                25000,
+            )
+            is True
+        )
+        receipt_html = mock_server.send_message.call_args[0][0].get_body(
+            preferencelist=("html",)
+        ).get_content()
+
+        assert (
+            await EmailService.send_payment_failed_email(
+                "user@example.com",
+                "<script>alert(1)</script>",
+            )
+            is True
+        )
+        failed_html = mock_server.send_message.call_args[0][0].get_body(
+            preferencelist=("html",)
+        ).get_content()
+
+    for html_doc in (verify_html, receipt_html, failed_html):
+        assert "OpenOCR // Light Table Studio" in html_doc
+        assert "#f4f4f5" in html_doc
+        assert "#e4e4e7" in html_doc
+        assert "#09090b" in html_doc
+        assert "#7c3aed" in html_doc
+        assert "v1.2" in html_doc
+
+    assert "http://172.198.59.158/verify-email?token=tok_verify_1" in verify_html
+    assert "INV-2026-888" in receipt_html
+    assert "+25,000" in receipt_html
+    assert "#16a34a" in receipt_html
+    assert "#dc2626" in failed_html
+    assert "<script>" not in failed_html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in failed_html

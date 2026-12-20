@@ -270,22 +270,85 @@ async def process_document_job(ctx: dict[str, Any], job_id: str) -> dict[str, An
             }
 
         except Exception as exc:
+            import traceback
+
+            tb_str = traceback.format_exc()
             await session.rollback()
             logger.exception(f"Error processing vision job {job_id}: {exc}")
+
+            from arq import Retry
+            from worker.dlq import DeadLetterEntry, push_to_dlq
+
+            job_try = int(ctx.get("job_try", 1) or 1)
+            max_tries = int(worker_settings.DLQ_MAX_RETRIES or 3)
+            is_arq_managed = bool(ctx.get("job_id") or ctx.get("redis"))
+            should_retry = is_arq_managed and job_try < max_tries
+
+            failed_user_id: str | None = None
+            failed_user_email: str | None = None
+            failed_user_plan: str | None = None
+            failed_doc_type: str | None = None
             try:
-                stmt = select(Job).where(Job.id == job_id)
+                stmt = select(Job).options(selectinload(Job.user)).where(Job.id == job_id)
                 res = await session.execute(stmt)
                 failed_job = res.scalars().first()
                 if failed_job:
-                    failed_job.status = "failed"
-                    failed_job.error_code = "EXTRACTION_FAILED"
-                    failed_job.latency_ms = int((time.time() - start_time) * 1000)
-                    failed_job.completed_at = datetime.now(UTC)
+                    failed_user_id = failed_job.user_id
+                    if failed_job.user is not None:
+                        failed_user_email = failed_job.user.email
+                        failed_user_plan = failed_job.user.plan
+                    failed_doc_type = failed_job.doc_type
+                    if should_retry:
+                        failed_job.status = "queued"
+                        failed_job.error_code = f"RETRY_{job_try}"
+                    else:
+                        failed_job.status = "failed"
+                        failed_job.error_code = (
+                            "DEAD_LETTERED" if is_arq_managed else "EXTRACTION_FAILED"
+                        )
+                        failed_job.latency_ms = int((time.time() - start_time) * 1000)
+                        failed_job.completed_at = datetime.now(UTC)
                     await session.commit()
             except Exception as inner_e:
                 logger.error(f"Failed to update failed status for job {job_id}: {inner_e}")
 
-            await publish_job_event(
-                job_id, "failed", {"error": str(exc), "error_code": "EXTRACTION_FAILED"}
+            if should_retry:
+                defer_s = min(60, 5 * (2 ** (job_try - 1)))
+                await publish_job_event(
+                    job_id,
+                    "retrying",
+                    {"attempt": job_try, "max_attempts": max_tries, "defer_seconds": defer_s},
+                )
+                raise Retry(defer=defer_s) from exc
+
+            entry = DeadLetterEntry(
+                job_id=job_id,
+                user_id=failed_user_id,
+                user_email=failed_user_email,
+                user_plan=failed_user_plan,
+                doc_type=failed_doc_type,
+                error_code="DEAD_LETTERED" if is_arq_managed else "EXTRACTION_FAILED",
+                error_message=str(exc),
+                attempts=job_try,
+                max_attempts=max_tries,
+                source="worker",
+                endpoint="worker.process_document_job",
+                debug_console=tb_str,
             )
-            return {"job_id": job_id, "status": "failed", "error": str(exc)}
+            await push_to_dlq(entry, redis_client=ctx.get("redis"), notify=True)
+
+            await publish_job_event(
+                job_id,
+                "failed",
+                {
+                    "error": str(exc),
+                    "error_code": entry.error_code,
+                    "dead_lettered": True,
+                },
+            )
+            return {
+                "job_id": job_id,
+                "status": "failed",
+                "dead_lettered": True,
+                "error": str(exc),
+            }

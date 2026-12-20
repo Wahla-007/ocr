@@ -20,6 +20,10 @@ class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(worker_settings.REDIS_URL)
     max_jobs = 10
     poll_delay = 0.5
+    max_tries = worker_settings.DLQ_MAX_RETRIES
+    retry_jobs = True
+    job_timeout = 300
+    keep_result = 3600
 
 
 if __name__ == "__main__":

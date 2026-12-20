@@ -1,7 +1,9 @@
 """FastAPI Main Application entry point for OpenOCR API."""
 
+import os
 import sys
 import time
+import traceback
 import uuid
 from pathlib import Path
 
@@ -35,6 +37,48 @@ app = FastAPI(
 app.add_exception_handler(APIError, api_error_handler)
 
 
+async def _record_server_error_dlq(
+    request: Request,
+    status_code: int,
+    error_code: str,
+    message: str,
+    debug_console: str = "",
+) -> None:
+    """Persists API server-side 5xx errors to DLQ and sends admin alert with user + console."""
+    if status_code < 500:
+        return
+    if request.url.path.rstrip("/").endswith("/internal/dlq"):
+        return
+    if getattr(request.state, "dlq_recorded", False):
+        return
+    if "pytest" in sys.modules and os.environ.get("OPENOCR_ENABLE_DLQ_IN_TESTS") != "1":
+        return
+
+    request.state.dlq_recorded = True
+    try:
+        from worker.dlq import DeadLetterEntry, push_to_dlq
+
+        request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
+        entry = DeadLetterEntry(
+            job_id=f"api_{request_id[:12]}",
+            user_id=getattr(request.state, "user_id", None),
+            user_email=getattr(request.state, "user_email", None),
+            user_plan=getattr(request.state, "user_plan", None),
+            error_code=error_code,
+            error_message=message,
+            attempts=1,
+            max_attempts=1,
+            source="api",
+            endpoint=f"{request.method} {request.url.path}",
+            http_status=status_code,
+            request_id=request_id,
+            debug_console=debug_console,
+        )
+        await push_to_dlq(entry, notify=True)
+    except Exception as dlq_exc:
+        logger.warning(f"Failed recording server 5xx to DLQ: {dlq_exc!r}")
+
+
 @app.exception_handler(HTTPException)
 async def generic_http_exception_handler(request: Request, exc: HTTPException):
     request_id = getattr(request.state, "request_id", "unknown")
@@ -43,6 +87,14 @@ async def generic_http_exception_handler(request: Request, exc: HTTPException):
     if isinstance(exc.detail, dict):
         code = exc.detail.get("code", "HTTP_ERROR")
         message = exc.detail.get("message", str(exc.detail))
+    if exc.status_code >= 500:
+        await _record_server_error_dlq(
+            request=request,
+            status_code=exc.status_code,
+            error_code=code,
+            message=message,
+            debug_console=traceback.format_exc(),
+        )
     headers = exc.headers or {}
     headers["X-Request-ID"] = request_id
     return JSONResponse(
@@ -88,6 +140,13 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
             headers={"X-Request-ID": request_id},
         )
     logger.error(f"Unhandled server error: {exc!r}", exc_info=True)
+    await _record_server_error_dlq(
+        request=request,
+        status_code=500,
+        error_code="INTERNAL_SERVER_ERROR",
+        message=str(exc),
+        debug_console=traceback.format_exc(),
+    )
     return JSONResponse(
         status_code=500,
         content={
@@ -151,8 +210,15 @@ async def request_context_and_logging_middleware(request: Request, call_next):
             f"{request.method} {request.url.path} -> {response.status_code} ({latency_ms}ms)",
             extra=extra,
         )
+        if response.status_code >= 500:
+            await _record_server_error_dlq(
+                request=request,
+                status_code=response.status_code,
+                error_code=f"HTTP_{response.status_code}",
+                message=f"Endpoint returned HTTP {response.status_code}",
+            )
         return response
-    except Exception:
+    except Exception as exc:
         latency_ms = round((time.time() - start_time) * 1000, 2)
         logger.exception(
             f"Unhandled exception processing {request.method} {request.url.path}",
@@ -161,6 +227,13 @@ async def request_context_and_logging_middleware(request: Request, call_next):
                 "latency_ms": latency_ms,
                 "error_code": "INTERNAL_SERVER_ERROR",
             },
+        )
+        await _record_server_error_dlq(
+            request=request,
+            status_code=500,
+            error_code="INTERNAL_SERVER_ERROR",
+            message=str(exc),
+            debug_console=traceback.format_exc(),
         )
         return JSONResponse(
             status_code=500,

@@ -14,6 +14,7 @@ from app.db.models import (
     Invoice,
     Order,
     PaymentEvent,
+    ProductCatalog,
     Subscription,
     User,
     utc_now,
@@ -30,6 +31,9 @@ class BillingService:
     @staticmethod
     def get_app_url() -> str:
         """Determines trusted client base URL for hosted checkout redirects."""
+        app_public = getattr(settings, "APP_PUBLIC_URL", "")
+        if app_public:
+            return app_public.rstrip("/")
         if hasattr(settings, "NEXT_PUBLIC_APP_URL") and settings.NEXT_PUBLIC_APP_URL:
             return settings.NEXT_PUBLIC_APP_URL.rstrip("/")
         if settings.CORS_ORIGINS:
@@ -53,10 +57,26 @@ class BillingService:
         if not user.email_verified_at:
             raise ValueError("Please verify your email address before purchasing credits or plans.")
 
-        # 2. Server-side Catalog Lookup
+        # 2. Server-side Catalog Lookup & DB Catalog Sync (prevents FK violation on fresh DBs)
         catalog_item = get_catalog_item(plan_code)
         if not catalog_item:
             raise ValueError(f"Plan or credit pack '{plan_code}' is invalid or inactive.")
+
+        cat_stmt = select(ProductCatalog).where(ProductCatalog.code == catalog_item.code)
+        if (await db.execute(cat_stmt)).scalar_one_or_none() is None:
+            db.add(
+                ProductCatalog(
+                    code=catalog_item.code,
+                    name=catalog_item.name,
+                    type=catalog_item.type,
+                    price_minor=catalog_item.price_minor,
+                    currency=catalog_item.currency,
+                    credits=catalog_item.credits,
+                    interval=catalog_item.interval,
+                    active=catalog_item.active,
+                )
+            )
+            await db.flush()
 
         # 3. Idempotency Check: User double-click / multi-tab duplicate request
         clean_key = idempotency_key.strip()
@@ -75,21 +95,21 @@ class BillingService:
             if existing_order.status == "paid":
                 return existing_order, f"{app_url}/billing/success?order_id={existing_order.id}"
 
-            # If still pending, re-acquire checkout URL
+            # If still pending, re-acquire checkout URL (Safepay appends ?order_id=... on redirect)
             checkout_res = await provider.create_checkout_session(
                 order_id=existing_order.id,
                 amount_minor=existing_order.amount_minor,
                 currency=existing_order.currency,
-                success_url=f"{app_url}/billing/success?order_id={existing_order.id}",
-                cancel_url=f"{app_url}/billing/cancel?order_id={existing_order.id}",
+                success_url=f"{app_url}/billing/success",
+                cancel_url=f"{app_url}/billing/cancel",
                 customer_email=user.email,
             )
             return existing_order, checkout_res.checkout_url
 
         # 4. Create new pending order
         order_id = str(uuid.uuid4())
-        success_url = f"{app_url}/billing/success?order_id={order_id}"
-        cancel_url = f"{app_url}/billing/cancel?order_id={order_id}"
+        success_url = f"{app_url}/billing/success"
+        cancel_url = f"{app_url}/billing/cancel"
 
         # 5. Initialize gateway checkout session
         checkout_res = await provider.create_checkout_session(
@@ -188,7 +208,11 @@ class BillingService:
             user_stmt = select(User).where(User.id == order.user_id)
             user_res = await db.execute(user_stmt)
             user = user_res.scalar_one()
-            user.plan = "starter" if "starter" in catalog_item.code else "developer"
+            user.plan = (
+                "pro"
+                if "pro" in catalog_item.code
+                else ("starter" if "starter" in catalog_item.code else "developer")
+            )
 
             # Create or update subscription record
             period_days = 365 if catalog_item.interval == "year" else 30
@@ -300,7 +324,13 @@ class BillingService:
         # Process event by type
         success = False
         try:
-            if event.event_type in {"payment.completed", "order.completed", "charge.succeeded"}:
+            if event.event_type in {
+                "payment.completed",
+                "payment.succeeded",
+                "order.completed",
+                "charge.succeeded",
+                "tracker.ended",
+            }:
                 # Locate target order
                 order = None
                 if event.order_id:
@@ -381,7 +411,11 @@ class BillingService:
         Retrieves order status for user. If pending, queries Safepay API to self-heal
         if customer returns before webhook arrived.
         """
-        stmt = select(Order).where(Order.id == order_id, Order.user_id == user_id)
+        clean_id = order_id.split("?", 1)[0].split("&", 1)[0].strip()
+        stmt = select(Order).where(
+            Order.user_id == user_id,
+            (Order.id == clean_id) | (Order.provider_ref == clean_id),
+        )
         res = await db.execute(stmt)
         order = res.scalar_one_or_none()
 
@@ -402,6 +436,10 @@ class BillingService:
                     order_id=order.id,
                     provider_ref=order.provider_ref,
                 )
+                await db.refresh(order)
+            elif status_res.status == "failed":
+                order.status = "failed"
+                await db.commit()
                 await db.refresh(order)
 
         return order

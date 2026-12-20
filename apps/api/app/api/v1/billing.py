@@ -134,6 +134,7 @@ async def create_checkout(
         )
 
     # 3. Create order and get hosted checkout redirect URL
+    user_id = user.id
     try:
         order, checkout_url = await BillingService.create_checkout_order(
             db=db,
@@ -154,7 +155,8 @@ async def create_checkout(
             detail={"code": "CHECKOUT_FAILED", "message": str(e)},
         ) from None
     except Exception as e:
-        logger.exception(f"Checkout initialization error for user {user.id}: {e}")
+        await db.rollback()
+        logger.exception(f"Checkout initialization error for user {user_id}: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail={
