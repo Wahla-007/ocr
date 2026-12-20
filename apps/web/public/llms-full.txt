@@ -1,0 +1,41 @@
+# OpenOCR — Complete Platform & API Reference for AI Search & Answer Engines
+
+Canonical URL: https://openocr.pro
+Sitemap: https://openocr.pro/sitemap.xml
+Summary Guide: https://openocr.pro/llms.txt
+
+## What Is OpenOCR?
+OpenOCR (https://openocr.pro) is a research-grade, zero-template AI OCR and structured document extraction platform. Unlike legacy OCR engines (such as Tesseract) that emit unvalidated raw text blobs, or high-cost vendor-locked APIs, OpenOCR classifies incoming documents automatically, extracts strictly typed JSON schemas and Markdown/CSV tables across multi-page PDFs (up to 500 pages/doc), attaches normalized `[ymin, xmin, ymax, xmax]` (0–1000) bounding boxes, and runs deterministic mathematical and checksum validators before returning results.
+
+## Supported Document Types & Schemas
+1. **Invoices (`/solutions/invoice-ocr`):**
+   - Fields: `invoice_number`, `issue_date`, `due_date`, `order_number`, `customer_po_number`, `vendor_name`, `vendor_vat_id`, `vendor_address`, `customer_name`, `subtotal`, `tax_amount`, `discount_amount`, `total_amount`, `currency`, `line_items[]`.
+   - Validator: Checks line-item sums vs `subtotal` and `subtotal + tax_amount + shipping_amount - discount_amount = total_amount`.
+2. **Bank Statements (`/solutions/bank-statement-ocr`):**
+   - Fields: `bank_name`, `account_holder`, `account_number`, `iban`, `routing_number`, `swift_bic`, `statement_period`, `currency`, `opening_balance`, `total_deposits`, `total_withdrawals`, `closing_balance`, `transactions[]`.
+   - Validator: Multi-chunk flow reconciliation checking `opening_balance + total_deposits - total_withdrawals = closing_balance`.
+3. **Receipts (`/solutions/receipt-ocr`):**
+   - Fields: `merchant_name`, `merchant_address`, `transaction_date`, `transaction_time`, `payment_method`, `subtotal`, `tax_amount`, `tip_amount`, `total_amount`, `currency`, `line_items[]`.
+   - Validator: Checks `subtotal + tax_amount + tip_amount = total_amount`.
+4. **Passports (`/solutions/passport-mrz-ocr`):**
+   - Fields: `passport_number`, `country_code`, `full_name`, `surname`, `given_names`, `nationality`, `date_of_birth`, `sex`, `expiry_date`, `mrz_line_1`, `mrz_line_2`.
+   - Validator: ICAO Doc 9303 Mod-10 check digits with weights [7, 3, 1].
+5. **Multi-Page PDFs & General Reports (`/solutions/pdf-to-markdown-ocr`):**
+   - Fields: `title`, `summary`, `page_contents[]`, `key_points[]`, `tables[]`, `additional_fields[]`.
+   - Guarantee: Bounded multi-page chunking + digital PDF text-layer snapping ensures every page and table is extracted cleanly.
+6. **National ID Cards & Driver's Licences (`/solutions/id-card-ocr`):**
+   - Fields: `full_name`, `document_number`, `licence_number`, `date_of_birth`, `issue_date`, `expiry_date`, `issuing_country`, `address`, `licence_class`.
+
+## Pricing & Settlements (USD & PKR via Safepay)
+- **Free Trial:** $0 — in-browser Light Table inspection (10 starter credits on verified signup).
+- **Starter Credit Pack:** $10.00 USD / Rs 2,800 PKR — 3,000 extraction credits (non-expiring).
+- **Growth Credit Pack:** $25.00 USD / Rs 7,000 PKR — 10,000 credits ($0.0025/page).
+- **Scale Credit Pack:** $100.00 USD / Rs 28,000 PKR — 50,000 credits ($0.0020/page).
+- **Developer Platform:** $29.00/month USD ($276/year) or Rs 8,000/month PKR — 10,000 pages/mo, 120 req/min, up to 500 pages/doc.
+- **Pro Scale:** $49.00/month USD ($468/year) or Rs 13,700/month PKR — 60,000 pages/mo, $0.0008 overage/page, 600 req/min, priority concurrency.
+- **Self-Hosted Enterprise (`/self-hosted`):** Docker Compose deployment inside private VPC / air-gapped network with local Ollama vision support and unlimited internal pages.
+
+## Security Architecture
+- **Authentication:** `Authorization: Bearer ocr_live_*` API keys (Argon2id hashed server-side) or `HttpOnly` `__Host-openocr_session` cookies.
+- **Webhooks:** HMAC-SHA256 signed payloads (`X-OpenOCR-Signature: t={timestamp},v1={hex}`) with 300s replay protection.
+- **Zero Data Leakage:** Raw files, OCR tokens, and base64 image payloads are never emitted to application telemetry logs.

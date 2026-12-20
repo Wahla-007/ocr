@@ -84,9 +84,26 @@ export default function PricingPage() {
     },
   ];
 
+  const pricingFaqJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: faqItems.map((item) => ({
+      "@type": "Question",
+      name: item.q,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: item.a,
+      },
+    })),
+  };
+
   return (
     <div className="min-h-screen bg-[var(--surface-base)] text-[var(--ink-primary)] transition-colors">
       <Header />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(pricingFaqJsonLd) }}
+      />
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-12">
         {/* Header */}

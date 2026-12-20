@@ -3,6 +3,10 @@ const nextConfig = {
   reactStrictMode: true,
   output: "standalone",
   allowedDevOrigins: [
+    "openocr.pro",
+    "www.openocr.pro",
+    "staging.openocr.pro",
+    "172.198.59.158",
     "172.198.152.197",
     "172.198.152.197:3001",
     "172.198.152.197:80",

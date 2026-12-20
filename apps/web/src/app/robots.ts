@@ -1,7 +1,8 @@
 import { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/seo";
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://openocr.io";
+  const baseUrl = SITE_URL;
   const isProduction = process.env.NODE_ENV === "production";
 
   if (!isProduction && process.env.VERCEL_ENV !== "production") {
@@ -13,40 +14,66 @@ export default function robots(): MetadataRoute.Robots {
     };
   }
 
+  const publicAllow = [
+    "/",
+    "/solutions",
+    "/solutions/",
+    "/api",
+    "/docs",
+    "/pricing",
+    "/self-hosted",
+    "/support",
+    "/llms.txt",
+    "/llms-full.txt",
+  ];
+
+  const privateDisallow = [
+    "/api/extract",
+    "/api/v1/",
+    "/api/indexnow-key",
+    "/v1/",
+    "/admin/",
+    "/billing",
+    "/verify-email",
+    "/reset-password",
+    "/forgot-password",
+    "/login",
+    "/signup",
+    "/dev/",
+    "/registry/",
+    "/maintenance",
+  ];
+
   return {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/docs", "/pricing", "/self-hosted", "/support", "/llms.txt"],
-        disallow: [
-          "/api/",
-          "/v1/",
-          "/billing",
-          "/verify-email",
-          "/reset-password",
-          "/forgot-password",
-          "/login",
-          "/signup",
-          "/dev/",
-          "/registry/",
-        ],
+        allow: publicAllow,
+        disallow: privateDisallow,
       },
-      // Search and Retrieval AI Crawlers explicitly welcomed for AEO/GEO indexing
       {
-        userAgent: ["GPTBot", "PerplexityBot", "ClaudeBot", "Google-Extended"],
-        allow: ["/", "/docs", "/pricing", "/self-hosted", "/support", "/llms.txt"],
-        disallow: [
-          "/api/",
-          "/v1/",
-          "/billing",
-          "/verify-email",
-          "/reset-password",
-          "/forgot-password",
-          "/login",
-          "/signup",
+        userAgent: [
+          "GPTBot",
+          "OAI-SearchBot",
+          "ChatGPT-User",
+          "PerplexityBot",
+          "Perplexity-User",
+          "ClaudeBot",
+          "Claude-Web",
+          "anthropic-ai",
+          "Googlebot",
+          "Google-Extended",
+          "Bingbot",
+          "Applebot",
+          "Applebot-Extended",
+          "DuckAssistBot",
+          "Yandex",
         ],
+        allow: publicAllow,
+        disallow: privateDisallow,
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,
+    host: baseUrl,
   };
 }

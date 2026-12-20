@@ -80,6 +80,7 @@ export function Header({
   };
 
   const navLinks = [
+    { href: "/solutions", label: "Solutions" },
     { href: "/api", label: "API" },
     { href: "/docs", label: "Documentation" },
     { href: "/pricing", label: "Pricing" },

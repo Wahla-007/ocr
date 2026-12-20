@@ -131,6 +131,11 @@ export default function DocumentationPage() {
   const [copiedKey, setCopiedKey] = useState(false);
   const [userRating, setUserRating] = useState<"yes" | "no" | null>(null);
 
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("q");
+    if (q) setFilterQuery(q);
+  }, []);
+
   const toggleFolder = (folderId: string) => {
     setOpenFolders((prev) => ({ ...prev, [folderId]: !prev[folderId] }));
   };

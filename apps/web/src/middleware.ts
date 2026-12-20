@@ -1,20 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
 
 export function middleware(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  const indexNowKey = (process.env.INDEXNOW_KEY || "").trim();
+  if (indexNowKey && path === `/${indexNowKey}.txt`) {
+    return new NextResponse(indexNowKey, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "public, max-age=3600",
+      },
+    });
+  }
+
   // 1. Generate cryptographic per-request nonce (CSPRNG)
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
 
   // Next.js standalone SSR & static chunks require unsafe-inline & unsafe-eval for client hydration
-  const scriptSrc = `'self' 'unsafe-eval' 'unsafe-inline' https://cdn.jsdelivr.net`;
+  const scriptSrc = `'self' 'unsafe-eval' 'unsafe-inline' https://cdn.jsdelivr.net https://www.googletagmanager.com https://www.google-analytics.com https://www.clarity.ms`;
 
-  const connectSrc = `'self' ws: wss: http: https: data: blob: https://sandbox.api.getsafepay.com https://api.getsafepay.com https://cdn.jsdelivr.net`;
+  const imgSrc = `'self' data: blob: https://www.google-analytics.com https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://c.clarity.ms`;
+
+  const connectSrc = `'self' ws: wss: http: https: data: blob: https://sandbox.api.getsafepay.com https://api.getsafepay.com https://cdn.jsdelivr.net https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://region1.google-analytics.com https://*.clarity.ms`;
 
   // 2. Strict Content Security Policy (Level 2/3)
   const cspHeader = [
     `default-src 'self'`,
     `script-src ${scriptSrc}`,
     `style-src 'self' 'unsafe-inline'`,
-    `img-src 'self' data: blob:`,
+    `img-src ${imgSrc}`,
     `font-src 'self' data:`,
     `connect-src ${connectSrc}`,
     `frame-ancestors 'none'`,
@@ -45,7 +59,6 @@ export function middleware(request: NextRequest) {
   );
 
   // 5. Prevent caching on authenticated or sensitive ledger routes
-  const path = request.nextUrl.pathname;
   if (
     path.startsWith("/registry") ||
     path.startsWith("/billing") ||

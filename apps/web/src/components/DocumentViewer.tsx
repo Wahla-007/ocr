@@ -210,7 +210,7 @@ export function DocumentViewer({
 
           {/* Store Header matching bbox: x:50, y:40, w:320, h:40 */}
           <div style={{ left: 50, top: 40, width: 320, height: 40 }} className="absolute flex flex-col justify-center">
-            <h1 className="font-mono font-bold text-lg tracking-wider text-zinc-950 uppercase leading-none">SUPERMARKET METRO</h1>
+            <div className="font-mono font-bold text-lg tracking-wider text-zinc-950 uppercase leading-none">SUPERMARKET METRO</div>
             <p className="font-mono text-[10px] text-zinc-600 mt-1">Store #849 — 100 Market St, San Francisco, CA</p>
           </div>
 
@@ -410,9 +410,9 @@ export function DocumentViewer({
 
           {/* Title matching bbox: x:50, y:60, w:440, h:36 */}
           <div style={{ left: 50, top: 60, width: 440, height: 36 }} className="absolute flex items-center justify-center text-center">
-            <h1 className="text-base font-bold tracking-wider text-zinc-950 uppercase leading-none">
+            <div className="text-base font-bold tracking-wider text-zinc-950 uppercase leading-none">
               CONFIDENTIAL NON-DISCLOSURE AGREEMENT
-            </h1>
+            </div>
           </div>
 
           <div style={{ left: 50, top: 102, width: 440 }} className="absolute border-b-2 border-zinc-900" />
@@ -496,7 +496,7 @@ export function DocumentViewer({
             <div className="flex justify-between items-center border-b border-zinc-200 pb-3">
               <div>
                 <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-bold block">{docBrand}</span>
-                <h1 className="text-base font-bold text-zinc-950 mt-0.5 leading-snug">{docTitle}</h1>
+                <div className="text-base font-bold text-zinc-950 mt-0.5 leading-snug">{docTitle}</div>
               </div>
               <span className="text-[10px] font-mono bg-zinc-100 text-zinc-600 px-2 py-1 rounded-sm border border-zinc-200 uppercase font-semibold">
                 DOCUMENT SPECIMEN
@@ -547,7 +547,7 @@ export function DocumentViewer({
             <>
               {/* Title matching bbox: x:70, y:70, w:400, h:38 */}
               <div style={{ left: 70, top: 70, width: 400, height: 38 }} className="absolute flex flex-col justify-center">
-                <h1 className="text-lg font-serif font-bold text-zinc-950 leading-tight">QUARTERLY BUSINESS REVIEW — Q3 2026</h1>
+                <div className="text-lg font-serif font-bold text-zinc-950 leading-tight">QUARTERLY BUSINESS REVIEW — Q3 2026</div>
                 <p className="text-[10px] font-mono text-zinc-500 mt-0.5">APEX ANALYTICS GROUP • OPERATIONAL POSTURE</p>
               </div>
 
@@ -648,7 +648,7 @@ export function DocumentViewer({
       >
         {/* Header: supplier_name matching bbox: x:50, y:50, w:200, h:35 */}
         <div style={{ left: 50, top: 50, width: 200, height: 35 }} className="absolute flex flex-col justify-center">
-          <h1 className="font-serif font-bold text-lg leading-none text-zinc-950 tracking-tight">NORTHSTAR STUDIO</h1>
+          <div className="font-serif font-bold text-lg leading-none text-zinc-950 tracking-tight">NORTHSTAR STUDIO</div>
           <p className="text-[10px] font-sans text-zinc-500 mt-1">42 Cedar Ave, Portland, OR 97205</p>
         </div>
 

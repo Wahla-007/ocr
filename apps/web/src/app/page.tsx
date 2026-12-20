@@ -7,8 +7,10 @@ import { DropZone } from "../components/DropZone";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { ResultsPanel } from "../components/ResultsPanel";
 import { DocumentProcessingLoader } from "../components/DocumentProcessingLoader";
+import { HomeSeoAeoSection } from "../components/HomeSeoAeoSection";
 import { ExtractionResult } from "../lib/types";
 import { uploadAndExtract } from "../lib/api";
+import { trackEvent } from "../lib/analytics";
 import { authApi } from "../lib/auth";
 import { billingApi } from "../lib/billing";
 import { SAMPLE_DOCUMENTS } from "../lib/samples";
@@ -116,6 +118,10 @@ export default function PlaygroundPage() {
         );
       }
       setItemsProcessed((p) => p + 1);
+      trackEvent("extract_completed", {
+        doc_type: String(extracted?.doc_type || "unknown"),
+        pages: Number(extracted?.page_count || extracted?.pages || 1),
+      });
     } catch (err: any) {
       if (localObjUrl) {
         URL.revokeObjectURL(localObjUrl);
@@ -193,7 +199,8 @@ export default function PlaygroundPage() {
         plan={userPlan}
       />
 
-      <main className="flex-1 w-full max-w-[1600px] mx-auto p-2 sm:p-2.5 space-y-2 flex flex-col h-[calc(100vh-56px)] min-h-0 overflow-hidden">
+      <main className="flex-1 w-full">
+        <div className="w-full max-w-[1600px] mx-auto p-2 sm:p-2.5 space-y-2 flex flex-col h-[calc(100vh-56px)] min-h-[600px] max-h-[920px] overflow-hidden">
         {errorMessage && (
           <div
             role="alert"
@@ -531,6 +538,9 @@ export default function PlaygroundPage() {
             </Link>
           </div>
         </div>
+        </div>
+
+        <HomeSeoAeoSection />
       </main>
     </div>
   );
