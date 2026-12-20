@@ -369,6 +369,16 @@ async def notify_ops_event(
         return False
 
 
+def _format_error_reason(error: BaseException | str) -> str:
+    """Returns a non-empty redacted reason even when exceptions (e.g. httpx.ReadTimeout) have empty str()."""
+    if isinstance(error, BaseException):
+        detail = str(error).strip()
+        raw = f"{type(error).__name__}: {detail}" if detail else f"{type(error).__name__} (empty exception message)"
+    else:
+        raw = str(error).strip() or "Unknown error"
+    return redact_sensitive(raw, max_len=350)
+
+
 async def notify_omniroute_fallback(
     stage: str,
     primary_base_url: str,
@@ -378,6 +388,9 @@ async def notify_omniroute_fallback(
     extra_details: dict[str, Any] | None = None,
 ) -> bool:
     """Notifies ops whenever OmniRoute fails and Gemini fallback is invoked."""
+    import traceback
+
+    reason = _format_error_reason(error)
     details: dict[str, Any] = {
         "Stage": stage,
         "Primary Provider": "omniroute",
@@ -385,10 +398,16 @@ async def notify_omniroute_fallback(
         "Primary Model": primary_model,
         "Fallback Provider": "gemini",
         "Fallback Model": fallback_model,
-        "Failure Reason": redact_sensitive(str(error), max_len=350),
+        "Failure Reason": reason,
     }
     if extra_details:
         details.update(extra_details)
+
+    console_block: str | None = None
+    if isinstance(error, BaseException):
+        tb_txt = "".join(traceback.format_exception(type(error), error, error.__traceback__)).strip()
+        if tb_txt:
+            console_block = tb_txt
 
     return await notify_ops_event(
         event_type="OMNIROUTE_FAILED_GEMINI_FALLBACK_USED",
@@ -397,4 +416,5 @@ async def notify_omniroute_fallback(
             f"automatically fell back to Gemini ({fallback_model})."
         ),
         details=details,
+        console_block=console_block,
     )

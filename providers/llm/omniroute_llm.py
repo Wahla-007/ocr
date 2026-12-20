@@ -28,7 +28,8 @@ class OmniRouteLLMProvider(LLMProvider):
         base_url: str | None = None,
         api_key: str | None = None,
         model: str | None = None,
-        timeout_seconds: float = 45.0,
+        timeout_seconds: float | None = None,
+        max_retries: int | None = None,
     ):
         from providers.llm.factory import _get_setting
 
@@ -42,7 +43,18 @@ class OmniRouteLLMProvider(LLMProvider):
         self.model = (
             model or _get_setting("OMNIROUTE_TEXT_MODEL", "openocr-text")
         ).strip()
-        self.timeout_seconds = timeout_seconds
+        if timeout_seconds is not None:
+            self.timeout_seconds = timeout_seconds
+        else:
+            raw_to = (
+                _get_setting("OMNIROUTE_TEXT_TIMEOUT_SECONDS", "")
+                or _get_setting("OMNIROUTE_TIMEOUT_SECONDS", "60.0")
+            )
+            self.timeout_seconds = float(raw_to or 60.0)
+        if max_retries is not None:
+            self.max_retries = max(1, max_retries)
+        else:
+            self.max_retries = max(1, int(_get_setting("OMNIROUTE_MAX_NETWORK_RETRIES", "2") or 2))
 
     @property
     def provider_name(self) -> str:
@@ -70,21 +82,50 @@ class OmniRouteLLMProvider(LLMProvider):
             "response_format": {"type": "json_object"},
         }
 
+        last_err: Exception | None = None
         async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-            resp = await client.post(url, headers=headers, json=payload)
-            if resp.status_code != 200:
-                raise RuntimeError(
-                    f"OmniRoute LLM error ({resp.status_code}): {resp.text[:300]}"
-                )
-            data = resp.json()
-            choices = data.get("choices") or []
-            if not choices:
-                raise RuntimeError("No choices returned from OmniRoute LLM.")
-            content = (choices[0].get("message") or {}).get("content") or ""
-            if not content.strip():
-                raise RuntimeError("Empty response content returned from OmniRoute LLM.")
-            resolved_model = str(data.get("model") or self.model)
-            return content, resolved_model
+            for attempt in range(1, self.max_retries + 1):
+                try:
+                    resp = await client.post(url, headers=headers, json=payload)
+                    if resp.status_code in (429, 500, 502, 503, 504):
+                        last_err = RuntimeError(
+                            f"OmniRoute LLM HTTP {resp.status_code}: {resp.text[:300]}"
+                        )
+                        if attempt < self.max_retries:
+                            await asyncio.sleep(1.0 * attempt)
+                            continue
+                        raise last_err
+                    if resp.status_code != 200:
+                        raise RuntimeError(
+                            f"OmniRoute LLM error ({resp.status_code}): {resp.text[:300]}"
+                        )
+                    data = resp.json()
+                    choices = data.get("choices") or []
+                    if not choices:
+                        raise RuntimeError("No choices returned from OmniRoute LLM.")
+                    content = (choices[0].get("message") or {}).get("content") or ""
+                    if not content.strip():
+                        raise RuntimeError("Empty response content returned from OmniRoute LLM.")
+                    resolved_model = str(data.get("model") or self.model)
+                    return content, resolved_model
+                except httpx.TimeoutException as exc:
+                    last_err = RuntimeError(
+                        f"OmniRoute LLM {type(exc).__name__} after {self.timeout_seconds}s "
+                        f"on model '{self.model}'"
+                    )
+                    if attempt < self.max_retries:
+                        await asyncio.sleep(1.0 * attempt)
+                        continue
+                    raise last_err from exc
+                except httpx.RequestError as exc:
+                    last_err = RuntimeError(
+                        f"OmniRoute LLM {type(exc).__name__}: {str(exc) or 'connection failed'}"
+                    )
+                    if attempt < self.max_retries:
+                        await asyncio.sleep(1.0 * attempt)
+                        continue
+                    raise last_err from exc
+        raise last_err or RuntimeError("OmniRoute LLM failed.")
 
     async def classify(
         self,

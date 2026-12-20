@@ -605,3 +605,92 @@ async def test_understand_preserves_omniroute_result_when_escalation_attempt_fai
     assert any(i.code == "BANK_STATEMENT_BALANCE_MISMATCH" for i in issues)
 
 
+@pytest.mark.asyncio
+async def test_notify_omniroute_fallback_formats_empty_timeout_and_retries_text_llm(monkeypatch):
+    """Empty exception messages (like httpx.ReadTimeout('')) must never yield a blank Failure Reason."""
+    from providers.llm.alerts import notify_omniroute_fallback
+    from providers.llm.omniroute_llm import OmniRouteLLMProvider
+
+    monkeypatch.setenv("OPS_ALERT_ENABLED", "true")
+    monkeypatch.setenv("ALERT_EMAIL", "abdulrehmanwahla845@gmail.com")
+    monkeypatch.setenv("SMTP_HOST", "smtp.gmail.com")
+    monkeypatch.setenv("SMTP_USER", "sender@example.com")
+    monkeypatch.setenv("SMTP_PASSWORD", "app-pass")
+
+    sent = []
+
+    class FakeSMTP:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def ehlo(self):
+            pass
+
+        def starttls(self, context=None):
+            pass
+
+        def login(self, u, p):
+            pass
+
+        def send_message(self, msg):
+            sent.append(msg)
+
+    with patch("app.services.email.smtplib.SMTP", FakeSMTP):
+        ok = await notify_omniroute_fallback(
+            stage="llm_extract",
+            primary_base_url="http://127.0.0.1:20128/v1",
+            primary_model="openocr-text",
+            fallback_model="gemini-2.5-flash",
+            error=httpx.ReadTimeout(""),
+        )
+    assert ok is True
+    assert len(sent) == 1
+    plain = sent[0].get_body(preferencelist=("plain",)).get_content()
+    assert "- Failure Reason: ReadTimeout" in plain
+
+    # Also verify OmniRouteLLMProvider retries on ReadTimeout and succeeds on attempt 2
+    calls = 0
+
+    class MockClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, *a, **kw):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise httpx.ReadTimeout("")
+            return httpx.Response(
+                200,
+                json={
+                    "model": "opencode-zen/muse-ember-1.1-free",
+                    "choices": [{"message": {"content": json.dumps({"fields": [], "confidence": 0.95})}}],
+                },
+            )
+
+    llm = OmniRouteLLMProvider(
+        base_url="http://127.0.0.1:20128/v1",
+        api_key="sk-test",
+        model="openocr-text",
+        timeout_seconds=10.0,
+        max_retries=2,
+    )
+    with patch("providers.llm.omniroute_llm.httpx.AsyncClient", MockClient):
+        res = await llm.extract("invoice", "Invoice #1", {}, "{{DOCUMENT_TEXT}}")
+    assert calls == 2
+    assert res.model_name == "opencode-zen/muse-ember-1.1-free"
+
+
+
