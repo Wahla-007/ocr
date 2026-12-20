@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { Copy, Check } from "lucide-react";
 
 export interface CodeBlockProps {
@@ -18,8 +19,9 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(code);
+  const handleCopy = async () => {
+    const ok = await copyTextToClipboard(code);
+    if (!ok) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

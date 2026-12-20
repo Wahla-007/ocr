@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import Link from "next/link";
 import { Header } from "@/components/Header";
 import {
@@ -134,8 +135,9 @@ export default function DocumentationPage() {
     setOpenFolders((prev) => ({ ...prev, [folderId]: !prev[folderId] }));
   };
 
-  const handleCopyCode = (text: string) => {
-    navigator.clipboard.writeText(text);
+  const handleCopyCode = async (text: string) => {
+    const ok = await copyTextToClipboard(text);
+    if (!ok) return;
     setCopiedKey(true);
     setTimeout(() => setCopiedKey(false), 2000);
   };

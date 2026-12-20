@@ -7,6 +7,7 @@ import { Header } from "@/components/Header";
 import { authApi, AuthUser } from "@/lib/auth";
 import { apiClient } from "@/lib/api-client";
 import { Button } from "@/components/ui/Button";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
 import {
@@ -180,16 +181,15 @@ export default function ApiPlatformPage() {
     }
   };
 
-  const copyToClipboard = (text: string, type: "key" | "code") => {
-    if (navigator?.clipboard) {
-      navigator.clipboard.writeText(text);
-      if (type === "key") {
-        setCopiedKey(true);
-        setTimeout(() => setCopiedKey(false), 2000);
-      } else {
-        setCopiedCode(true);
-        setTimeout(() => setCopiedCode(false), 2000);
-      }
+  const copyToClipboard = async (text: string, type: "key" | "code") => {
+    const ok = await copyTextToClipboard(text);
+    if (!ok) return;
+    if (type === "key") {
+      setCopiedKey(true);
+      setTimeout(() => setCopiedKey(false), 2000);
+    } else {
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
     }
   };
 

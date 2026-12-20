@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import {
   Copy,
   Check,
@@ -83,8 +84,9 @@ export function ResultsPanel({
   });
   const tables = result.tables || [];
 
-  const handleCopy = (text: string, tabName: string) => {
-    navigator.clipboard.writeText(text);
+  const handleCopy = async (text: string, tabName: string) => {
+    const ok = await copyTextToClipboard(text);
+    if (!ok) return;
     setCopiedTab(tabName);
     setTimeout(() => setCopiedTab(null), 2000);
   };

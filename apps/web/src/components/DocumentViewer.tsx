@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import {
   ZoomIn,
   ZoomOut,
@@ -66,9 +67,10 @@ export function DocumentViewer({
     setRotation((prev) => (prev + 90) % 360);
   };
 
-  const handleCopyValue = (val: string, key: string, e: React.MouseEvent) => {
+  const handleCopyValue = async (val: string, key: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    navigator.clipboard.writeText(val);
+    const ok = await copyTextToClipboard(val);
+    if (!ok) return;
     setCopiedFieldKey(key);
     setTimeout(() => setCopiedFieldKey(null), 1800);
   };

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import {
   X,
   Code,
@@ -46,8 +47,9 @@ export function DeveloperModal({
 
   if (!isOpen) return null;
 
-  const handleCopy = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
+  const handleCopy = async (text: string, id: string) => {
+    const ok = await copyTextToClipboard(text);
+    if (!ok) return;
     setCopiedKey(id);
     setTimeout(() => setCopiedKey(null), 2000);
   };
