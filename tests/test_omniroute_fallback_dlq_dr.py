@@ -19,8 +19,9 @@ from worker.pipeline.escalation import EscalationPolicy
 from worker.pipeline.understand import understand_document_vision
 from worker.tasks import process_document_job
 
-from providers.base import RasterPage
+from providers.base import RasterPage, VisionResult
 from providers.llm.factory import get_llm_provider, is_gemini_fallback_enabled
+from providers.llm.omniroute import ClassificationPayload
 from providers.llm.omniroute_llm import FallbackLLMProvider
 
 
@@ -539,4 +540,68 @@ async def test_internal_dlq_endpoint_and_server_5xx_captures_user_and_console(mo
             debug_console="ZeroDivisionError: division by zero",
         )
     assert await dlq_depth(fake_redis) == 2
+
+
+@pytest.mark.asyncio
+async def test_understand_preserves_omniroute_result_when_escalation_attempt_fails(monkeypatch):
+    """If attempt 1 via OmniRoute succeeds with a validation issue and attempt 2 hits 429,
+    preserve attempt 1's OmniRoute result instead of triggering paid Gemini fallback."""
+    monkeypatch.setenv("OPS_ALERT_ENABLED", "true")
+    monkeypatch.setenv("ALERT_EMAIL", "abdulrehmanwahla845@gmail.com")
+
+    class PartialPrimaryProvider:
+        base_url = "http://127.0.0.1:20128/v1"
+
+        async def classify(self, pages):
+            return ClassificationPayload(category="financial", doc_type="bank_statement", confidence=0.98)
+
+        async def extract(self, pages, doc_type=None, model=None, with_boxes=True):
+            if model == "openocr-vision":
+                return VisionResult(
+                    extracted_data={
+                        "fields": {
+                            "bank_name": "Acme Bank",
+                            "opening_balance": 100.0,
+                            "total_deposits": 50.0,
+                            "total_withdrawals": 10.0,
+                            "closing_balance": 999.0,  # Triggers BANK_STATEMENT_BALANCE_MISMATCH
+                        },
+                        "boxes": [],
+                    },
+                    model=model,
+                    prompt_tokens=100,
+                    completion_tokens=40,
+                    latency_ms=120.0,
+                    attempts=1,
+                )
+            raise RuntimeError("Error code: 429 - All credentials cooling down")
+
+    fallback_called = False
+
+    class NeverUsedFallbackProvider:
+        async def extract(self, pages, doc_type=None, model=None, with_boxes=True):
+            nonlocal fallback_called
+            fallback_called = True
+            raise AssertionError("Gemini fallback must not be called when attempt 1 succeeded")
+
+    alert_mock = AsyncMock()
+    page = RasterPage(page_number=1, width_px=400, height_px=600, image_bytes=b"fake", mime_type="image/png")
+
+    with patch("providers.llm.alerts.notify_omniroute_fallback", alert_mock):
+        doc_type, enriched, res, issues, _q = await understand_document_vision(
+            pages=[page],
+            schema_type="auto",
+            vision_provider=PartialPrimaryProvider(),
+            escalation_policy=EscalationPolicy(chain=["openocr-vision", "opencode-zen/hy4-flash-free"]),
+            fallback_vision_provider=NeverUsedFallbackProvider(),
+            fallback_escalation_policy=EscalationPolicy(chain=["gemini-2.5-flash"]),
+            with_boxes=False,
+        )
+
+    assert doc_type == "bank_statement"
+    assert res.model == "openocr-vision"
+    assert not fallback_called
+    assert alert_mock.await_count == 0
+    assert any(i.code == "BANK_STATEMENT_BALANCE_MISMATCH" for i in issues)
+
 

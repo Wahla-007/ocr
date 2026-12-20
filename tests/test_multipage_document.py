@@ -135,3 +135,69 @@ async def test_multipage_document_merges_all_chunks_and_builds_markdown():
     for p in range(1, 9):
         assert f"## Page {p}" in md
         assert f"Full content for page {p}." in md
+
+
+def test_bank_statement_multichunk_reconciles_deposits_and_withdrawals():
+    """Verify chunked bank statement subtotals sum cleanly to match closing balance."""
+    from worker.validators import validate_document_fields
+
+    prov = OmniRouteVisionProvider()
+    chunk1 = {
+        "fields": {
+            "bank_name": "Example Bank",
+            "opening_balance": 13634.53,
+            "total_deposits": 788999.0,
+            "total_withdrawals": 687946.0,
+            "closing_balance": 114687.53,
+            "transactions": [{"date": "2026-12-01", "description": "Tx 1"}],
+        },
+        "boxes": [],
+    }
+    chunk2 = {
+        "fields": {
+            "opening_balance": 114687.53,
+            "total_deposits": 3000.0,
+            "total_withdrawals": 18000.0,
+            "closing_balance": 99687.53,
+            "transactions": [{"date": "2026-12-20", "description": "Tx 2"}],
+        },
+        "boxes": [],
+    }
+    merged = prov._merge_chunk_results([chunk1, chunk2], "bank_statement")
+    f = merged["fields"]
+    assert f["opening_balance"] == 13634.53
+    assert f["total_deposits"] == 791999.0
+    assert f["total_withdrawals"] == 705946.0
+    assert f["closing_balance"] == 99687.53
+    assert len(f["transactions"]) == 2
+    assert validate_document_fields("bank_statement", f) == []
+
+
+def test_bank_statement_repeated_grand_total_is_preserved():
+    """Verify repeated statement-wide totals on each chunk are NOT double-counted."""
+    from worker.validators import validate_document_fields
+
+    prov = OmniRouteVisionProvider()
+    chunk1 = {
+        "fields": {
+            "opening_balance": 1000.0,
+            "total_deposits": 500.0,
+            "total_withdrawals": 200.0,
+            "closing_balance": 1300.0,
+        },
+        "boxes": [],
+    }
+    chunk2 = {
+        "fields": {
+            "opening_balance": 1000.0,
+            "total_deposits": 500.0,
+            "total_withdrawals": 200.0,
+            "closing_balance": 1300.0,
+        },
+        "boxes": [],
+    }
+    merged = prov._merge_chunk_results([chunk1, chunk2], "bank_statement")
+    assert merged["fields"]["total_deposits"] == 500.0
+    assert merged["fields"]["total_withdrawals"] == 200.0
+    assert validate_document_fields("bank_statement", merged["fields"]) == []
+

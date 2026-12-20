@@ -301,10 +301,97 @@ class OmniRouteVisionProvider:
                     if key not in merged_fields or merged_fields[key] is None:
                         merged_fields[key] = val
 
+        self._reconcile_bank_statement_chunks(chunk_results, merged_fields)
+
         return {
             "fields": merged_fields,
             "boxes": merged_boxes,
         }
+
+    @staticmethod
+    def _parse_amount(val: Any) -> float | None:
+        if val is None or isinstance(val, bool):
+            return None
+        if isinstance(val, (int, float)):
+            return float(val)
+        cleaned = (
+            str(val)
+            .replace(",", "")
+            .replace("$", "")
+            .replace("€", "")
+            .replace("£", "")
+            .strip()
+        )
+        try:
+            return float(cleaned)
+        except (ValueError, TypeError):
+            return None
+
+    def _reconcile_bank_statement_chunks(
+        self,
+        chunk_results: Sequence[dict[str, Any]],
+        merged_fields: dict[str, Any],
+    ) -> None:
+        """Reconciles bank-statement credit/debit flow totals across chunks when summed subtotals balance."""
+        deposit_keys = ("total_deposits", "total_credits", "deposits")
+        withdrawal_keys = ("total_withdrawals", "total_debits", "withdrawals")
+        opening = self._parse_amount(
+            merged_fields.get("opening_balance") or merged_fields.get("beginning_balance")
+        )
+        closing = self._parse_amount(
+            merged_fields.get("closing_balance") or merged_fields.get("ending_balance")
+        )
+        if opening is None or closing is None:
+            return
+
+        current_dep = self._parse_amount(next((merged_fields.get(k) for k in deposit_keys if merged_fields.get(k) is not None), None)) or 0.0
+        current_wd = self._parse_amount(next((merged_fields.get(k) for k in withdrawal_keys if merged_fields.get(k) is not None), None)) or 0.0
+        best_residual = abs((opening + current_dep - current_wd) - closing)
+        if best_residual <= 0.02:
+            return
+
+        chunk_dep_sum = 0.0
+        chunk_wd_sum = 0.0
+        present_dep_keys: set[str] = set()
+        present_wd_keys: set[str] = set()
+        saw_multi_flow = 0
+        best_candidate: tuple[float, float] | None = None
+
+        for chunk in chunk_results:
+            flds = chunk.get("fields", {}) if isinstance(chunk, dict) else {}
+            dep_val = None
+            for k in deposit_keys:
+                if flds.get(k) is not None:
+                    present_dep_keys.add(k)
+                    dep_val = self._parse_amount(flds.get(k))
+                    break
+            wd_val = None
+            for k in withdrawal_keys:
+                if flds.get(k) is not None:
+                    present_wd_keys.add(k)
+                    wd_val = self._parse_amount(flds.get(k))
+                    break
+            if dep_val is not None or wd_val is not None:
+                saw_multi_flow += 1
+                chunk_dep_sum += dep_val or 0.0
+                chunk_wd_sum += wd_val or 0.0
+                cand_res = abs((opening + (dep_val or 0.0) - (wd_val or 0.0)) - closing)
+                if cand_res + 0.01 < best_residual:
+                    best_residual = cand_res
+                    best_candidate = (dep_val or 0.0, wd_val or 0.0)
+
+        if saw_multi_flow > 1:
+            sum_res = abs((opening + chunk_dep_sum - chunk_wd_sum) - closing)
+            if sum_res + 0.01 < best_residual:
+                best_residual = sum_res
+                best_candidate = (chunk_dep_sum, chunk_wd_sum)
+
+        if best_candidate is not None:
+            new_dep, new_wd = best_candidate
+            for k in present_dep_keys:
+                merged_fields[k] = round(new_dep, 2)
+            for k in present_wd_keys:
+                merged_fields[k] = round(new_wd, 2)
 
     async def extract_chunk(
         self,

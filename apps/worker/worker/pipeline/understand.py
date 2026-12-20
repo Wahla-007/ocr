@@ -162,8 +162,9 @@ async def _run_vision_escalation(
     """Runs bounded model escalation across the configured vision model chain."""
     best_vision_result: VisionResult | None = None
     best_issues: list[ValidationIssue] = []
-    raw_fields: dict[str, Any] = {}
-    raw_boxes: list[dict[str, Any]] = []
+    best_raw_fields: dict[str, Any] = {}
+    best_raw_boxes: list[dict[str, Any]] = []
+    best_error_count = 10**9
 
     for attempt in range(policy.max_attempts):
         model_for_attempt = policy.get_model_for_attempt(attempt)
@@ -178,17 +179,22 @@ async def _run_vision_escalation(
                 model=model_for_attempt,
                 with_boxes=with_boxes,
             )
-            best_vision_result = vision_result
 
             extracted_data = vision_result.extracted_data or {}
             raw_fields = extracted_data.get("fields", {})
             raw_boxes = extracted_data.get("boxes", [])
 
             issues = validate_document_fields(doc_type, raw_fields)
-            best_issues = issues
+            error_count = sum(1 for i in issues if i.severity == "error")
 
-            has_error = any(i.severity == "error" for i in issues)
-            if has_error and policy.can_escalate(attempt):
+            if best_vision_result is None or error_count < best_error_count:
+                best_vision_result = vision_result
+                best_issues = issues
+                best_raw_fields = raw_fields
+                best_raw_boxes = raw_boxes
+                best_error_count = error_count
+
+            if error_count > 0 and policy.can_escalate(attempt):
                 next_model = policy.get_next_model(attempt)
                 logger.warning(
                     f"Attempt {attempt + 1} with '{model_for_attempt}' produced validation errors; "
@@ -201,12 +207,19 @@ async def _run_vision_escalation(
             logger.warning(f"Attempt {attempt + 1} failed with exception: {exc}")
             if policy.can_escalate(attempt):
                 continue
+            if best_vision_result is not None:
+                logger.warning(
+                    "Escalation attempt %d failed (%s); preserving completed primary extraction result.",
+                    attempt + 1,
+                    type(exc).__name__,
+                )
+                break
             raise
 
     if best_vision_result is None:
         raise RuntimeError("Vision extraction failed across all escalation attempts.")
 
-    return best_vision_result, best_issues, raw_fields, raw_boxes
+    return best_vision_result, best_issues, best_raw_fields, best_raw_boxes
 
 
 async def understand_document_vision(

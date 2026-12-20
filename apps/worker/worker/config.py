@@ -40,7 +40,7 @@ class WorkerSettings(BaseSettings):
     PROVIDER: str = "omniroute"  # 'omniroute' | 'ollama'
     OMNIROUTE_BASE_URL: str = "http://127.0.0.1:20128/v1"
     OMNIROUTE_API_KEY: str = "sk-openocr-worker-live-2026"
-    OMNIROUTE_MODEL_CHAIN: str = "openocr-vision,opencode-zen/hy4-flash-free,opencode-zen/mimo-v2.6-flash-free"
+    OMNIROUTE_MODEL_CHAIN: str = "openocr-vision"
     OMNIROUTE_TEXT_MODEL: str = "openocr-text"
     OMNIROUTE_FALLBACK_TO_GEMINI: bool = True
     OMNIROUTE_FALLBACK_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
