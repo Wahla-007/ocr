@@ -49,6 +49,14 @@ export async function uploadAndExtract(
     } catch {}
   }
 
+  // If browser reports offline immediately, notify user instead of simulating offline demo output
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("openocr-network-error"));
+    }
+    throw new Error("No internet connection. Please reconnect and try again.");
+  }
+
   // 1. First attempt: Execute real RapidOCR pipeline via commercial API route
   try {
     onProgress?.("Uploading Document...", 20);
@@ -109,6 +117,12 @@ export async function uploadAndExtract(
       msg.includes("429")
     ) {
       throw e;
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("openocr-network-error"));
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      throw new Error("No internet connection. Please reconnect and try again.");
     }
     console.warn("Commercial extract route fetch failed:", e);
   }

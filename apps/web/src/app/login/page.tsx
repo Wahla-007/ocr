@@ -7,18 +7,12 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
 import { authApi, validateInternalRedirect } from "@/lib/auth";
+import { GoogleAuthButton, getGoogleErrorMessage } from "@/components/GoogleAuthButton";
 import { ArrowRight, AlertCircle, Mail } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
   const [nextParam, setNextParam] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      setNextParam(params.get("next"));
-    }
-  }, []);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -28,6 +22,17 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resendStatus, setResendStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      setNextParam(params.get("next"));
+      const googleErr = getGoogleErrorMessage(params.get("google_error"));
+      if (googleErr) {
+        setErrorMsg(googleErr);
+      }
+    }
+  }, []);
 
   const handleResend = async () => {
     if (!email) return;
@@ -112,7 +117,25 @@ export default function LoginPage() {
         </div>
 
         {/* Clean Modern Auth Card */}
-        <div className="bg-white dark:bg-[#0a0a0c] border border-zinc-200 dark:border-[#292d30] rounded-2xl p-7 sm:p-9 shadow-xl shadow-zinc-200/40 dark:shadow-[0_8px_30px_rgb(0,0,0,0.6)]">
+        <div className="bg-white dark:bg-[#0a0a0c] border border-zinc-200 dark:border-[#292d30] rounded-2xl p-7 sm:p-9 shadow-xl shadow-zinc-200/40 dark:shadow-[0_8px_30px_rgb(0,0,0,0.6)] space-y-5">
+          <GoogleAuthButton
+            mode="login"
+            nextPath={nextParam}
+            disabled={loading}
+            onError={(msg) => {
+              setResendStatus(null);
+              setErrorMsg(msg);
+            }}
+          />
+
+          <div className="relative flex items-center">
+            <div className="flex-1 border-t border-zinc-200 dark:border-[#292d30]" />
+            <span className="px-3 text-[11px] font-mono uppercase tracking-wider text-zinc-400 dark:text-[#6e727a]">
+              or continue with email
+            </span>
+            <div className="flex-1 border-t border-zinc-200 dark:border-[#292d30]" />
+          </div>
+
           <form onSubmit={handleSubmit} className="space-y-5" noValidate>
             {/* Bot Honeypot */}
             <div className="hidden" aria-hidden="true">

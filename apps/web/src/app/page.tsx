@@ -450,6 +450,7 @@ export default function PlaygroundPage() {
               <div className="lg:col-span-7 xl:col-span-7 flex-1 min-h-0 flex flex-col overflow-hidden">
                 <ResultsPanel
                   result={result}
+                  fileName={activeFileName}
                   selectedFieldKey={selectedFieldKey}
                   onSelectField={setSelectedFieldKey}
                   hoveredFieldKey={hoveredFieldKey}
@@ -495,6 +496,7 @@ export default function PlaygroundPage() {
                   <div className="lg:col-span-7 xl:col-span-7 flex-1 min-h-0 flex flex-col overflow-hidden">
                     <ResultsPanel
                       result={result}
+                      fileName={activeFileName}
                       selectedFieldKey={selectedFieldKey}
                       onSelectField={setSelectedFieldKey}
                       hoveredFieldKey={hoveredFieldKey}

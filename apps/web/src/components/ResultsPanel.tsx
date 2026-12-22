@@ -21,6 +21,11 @@ import {
   FileCode,
 } from "lucide-react";
 import { ExtractionResult, ExtractedField, ParsedTable } from "../lib/types";
+import {
+  buildExportFilename,
+  convertResultToCsv,
+  convertTableToCsv,
+} from "../lib/export";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/Tabs";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "./ui/Table";
 import { Badge } from "./ui/Badge";
@@ -28,6 +33,7 @@ import { Button } from "./ui/Button";
 
 interface ResultsPanelProps {
   result: ExtractionResult | null;
+  fileName?: string | null;
   selectedFieldKey: string | null;
   onSelectField: (key: string | null) => void;
   hoveredFieldKey: string | null;
@@ -37,6 +43,7 @@ interface ResultsPanelProps {
 
 export function ResultsPanel({
   result,
+  fileName,
   selectedFieldKey,
   onSelectField,
   hoveredFieldKey,
@@ -92,7 +99,8 @@ export function ResultsPanel({
   };
 
   const handleDownload = (content: string, filename: string, mime: string) => {
-    const blob = new Blob([content], { type: mime });
+    const payload = mime.startsWith("text/csv") && !content.startsWith("\uFEFF") ? `\uFEFF${content}` : content;
+    const blob = new Blob([payload], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -103,20 +111,8 @@ export function ResultsPanel({
     URL.revokeObjectURL(url);
   };
 
-  const convertTableToCsv = (rows: any[]): string => {
-    if (!rows || rows.length === 0) return "";
-    return rows
-      .map((row) => {
-        const cells = Array.isArray(row) ? row : Object.values(row);
-        return cells
-          .map((c) => {
-            const val = String(c ?? "").replace(/"/g, '""');
-            return `"${val}"`;
-          })
-          .join(",");
-      })
-      .join("\n");
-  };
+  const sourceFileName = fileName || (result as any).file_name || null;
+  const csvContent = convertResultToCsv(result, fields);
 
   const handleCopyAllFields = () => {
     const content = fields
@@ -184,8 +180,22 @@ export function ResultsPanel({
             type="button"
             onClick={() =>
               handleDownload(
+                csvContent,
+                buildExportFilename(sourceFileName, "csv", result.doc_type),
+                "text/csv;charset=utf-8"
+              )
+            }
+            className="flex items-center gap-1.5 text-xs font-mono text-zinc-600 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white px-2.5 py-1 rounded-[6px] border border-zinc-200 dark:border-[#292d30] hover:border-zinc-400 dark:hover:border-white transition-colors"
+          >
+            <Download className="w-3 h-3" />
+            <span>Export CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              handleDownload(
                 JSON.stringify(result, null, 2),
-                `${result.doc_type || "extraction"}_result.json`,
+                buildExportFilename(sourceFileName, "json", result.doc_type),
                 "application/json"
               )
             }
@@ -259,13 +269,29 @@ export function ResultsPanel({
                   </button>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={handleCopyAllFields}
-                className="text-xs font-mono text-zinc-500 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white px-2 py-1 transition-colors"
-              >
-                {copiedTab === "all_fields" ? "Copied" : "Copy all"}
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCopyAllFields}
+                  className="text-xs font-mono text-zinc-500 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white px-2 py-1 transition-colors"
+                >
+                  {copiedTab === "all_fields" ? "Copied" : "Copy all"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleDownload(
+                      csvContent,
+                      buildExportFilename(sourceFileName, "csv", result.doc_type),
+                      "text/csv;charset=utf-8"
+                    )
+                  }
+                  className="inline-flex items-center gap-1 text-xs font-mono text-zinc-600 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white px-2 py-1 rounded-[6px] border border-zinc-200 dark:border-[#292d30] hover:border-zinc-400 dark:hover:border-white transition-colors"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>.csv</span>
+                </button>
+              </div>
             </div>
 
             {/* Scrollable Fields List - Borderless Clean Rows */}
@@ -369,7 +395,18 @@ export function ResultsPanel({
                         <Button
                           variant="outline"
                           size="xs"
-                          onClick={() => handleDownload(convertTableToCsv(table.rows), `table_${tIdx + 1}.csv`, "text/csv")}
+                          onClick={() =>
+                            handleDownload(
+                              convertTableToCsv(table.rows),
+                              buildExportFilename(
+                                sourceFileName,
+                                "csv",
+                                result.doc_type,
+                                tables.length > 1 ? `_table_${tIdx + 1}` : ""
+                              ),
+                              "text/csv;charset=utf-8"
+                            )
+                          }
                           leftIcon={<Download className="w-3.5 h-3.5" />}
                           className="bg-transparent border border-zinc-200 dark:border-[#292d30] text-zinc-700 dark:text-[#f0f0f0] hover:border-zinc-900 dark:hover:border-[#ffffff] hover:text-zinc-900 dark:hover:text-[#ffffff] rounded-[6px] px-2.5 py-1 text-xs transition-colors"
                         >
@@ -426,7 +463,13 @@ export function ResultsPanel({
                 <Button
                   variant="outline"
                   size="xs"
-                  onClick={() => handleDownload(textContent, `${result.doc_type || "extraction"}.txt`, "text/plain")}
+                  onClick={() =>
+                    handleDownload(
+                      textContent,
+                      buildExportFilename(sourceFileName, "txt", result.doc_type),
+                      "text/plain;charset=utf-8"
+                    )
+                  }
                   leftIcon={<Download className="w-3.5 h-3.5" />}
                   className="bg-transparent border border-zinc-200 dark:border-[#292d30] text-zinc-700 dark:text-[#f0f0f0] hover:border-zinc-900 dark:hover:border-[#ffffff] hover:text-zinc-900 dark:hover:text-[#ffffff] rounded-[6px] px-3 py-1.5 transition-colors"
                 >
@@ -486,7 +529,13 @@ export function ResultsPanel({
                 <Button
                   variant="outline"
                   size="xs"
-                  onClick={() => handleDownload(markdownContent, `${result.doc_type || "extraction"}.md`, "text/markdown")}
+                  onClick={() =>
+                    handleDownload(
+                      markdownContent,
+                      buildExportFilename(sourceFileName, "md", result.doc_type),
+                      "text/markdown;charset=utf-8"
+                    )
+                  }
                   leftIcon={<Download className="w-3.5 h-3.5" />}
                   className="bg-transparent border border-zinc-200 dark:border-[#292d30] text-zinc-700 dark:text-[#f0f0f0] hover:border-zinc-900 dark:hover:border-[#ffffff] hover:text-zinc-900 dark:hover:text-[#ffffff] rounded-[6px] px-3 py-1.5 transition-colors"
                 >
@@ -569,7 +618,13 @@ export function ResultsPanel({
                 <Button
                   variant="outline"
                   size="xs"
-                  onClick={() => handleDownload(jsonContent, `${result.doc_type || "extraction"}_result.json`, "application/json")}
+                  onClick={() =>
+                    handleDownload(
+                      jsonContent,
+                      buildExportFilename(sourceFileName, "json", result.doc_type),
+                      "application/json"
+                    )
+                  }
                   leftIcon={<Download className="w-3.5 h-3.5" />}
                   className="bg-transparent border border-zinc-200 dark:border-[#292d30] text-zinc-700 dark:text-[#f0f0f0] hover:border-zinc-900 dark:hover:border-[#ffffff] hover:text-zinc-900 dark:hover:text-[#ffffff] rounded-[6px] px-3 py-1.5 transition-colors"
                 >

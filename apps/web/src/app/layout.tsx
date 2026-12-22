@@ -4,6 +4,7 @@ import { ThemeProvider } from "@/lib/theme";
 import { StructuredData } from "@/components/StructuredData";
 import { ChatWidget } from "@/components/ChatWidget";
 import { Analytics } from "@/components/Analytics";
+import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
 import { SITE_NAME, SITE_URL } from "@/lib/seo";
 import "./globals.css";
 
@@ -121,6 +122,7 @@ export default function RootLayout({
           <Analytics />
         </Suspense>
         <ThemeProvider>
+          <NetworkStatusBanner />
           {children}
           <ChatWidget />
         </ThemeProvider>

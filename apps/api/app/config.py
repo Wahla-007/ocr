@@ -98,6 +98,11 @@ class Settings(BaseSettings):
     NEXT_PUBLIC_APP_URL: str = "http://localhost:3000"
     APP_PUBLIC_URL: str = ""
 
+    # Google OAuth 2.0 Sign-In / Sign-Up
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = ""
+
     # Transactional Email / SMTP Settings
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587

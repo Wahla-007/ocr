@@ -221,6 +221,10 @@ export async function apiClient<T>(
       });
     }
 
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("openocr-network-error"));
+    }
+
     throw new ApiError(500, {
       code: "NETWORK_ERROR",
       message: err.message || "Network request failed. Please check your connection.",

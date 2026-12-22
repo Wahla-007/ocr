@@ -1,7 +1,15 @@
 """Production-grade Authentication & Session Management Router (OWASP ASVS L2 / NIST SP 800-63B)."""
 
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import time
 from datetime import timedelta
+from urllib.parse import urlencode
 
+import httpx
 from app.billing.ledger import get_user_credit_balance
 from app.config import settings
 from app.db.models import OneTimeToken, UsageLedger, User, ensure_utc, utc_now
@@ -42,6 +50,7 @@ from app.security.tokens import (
 )
 from app.services.email import EmailService, mask_email
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -870,3 +879,418 @@ async def reset_password(
     return GenericSuccessResponse(
         message="Password has been reset successfully. Please log in with your new password."
     )
+
+
+# ---------------------------------------------------------------------------
+# Google OAuth 2.0 / OpenID Connect (PKCE + Signed State/Nonce)
+# ---------------------------------------------------------------------------
+
+GOOGLE_OAUTH_COOKIE = "openocr_google_oauth"
+GOOGLE_OAUTH_TTL_SECONDS = 600
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
+
+
+def _validate_internal_redirect(raw: str | None, fallback: str = "/") -> str:
+    """Allows only relative paths starting with a single '/'."""
+    if not raw:
+        return fallback
+    trimmed = raw.strip()
+    if (
+        not trimmed.startswith("/")
+        or trimmed.startswith("//")
+        or trimmed.startswith("/\\")
+        or "://" in trimmed
+    ):
+        return fallback
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in trimmed):
+        return fallback
+    return trimmed
+
+
+def _get_public_base_url(request: Request) -> str:
+    """Resolves canonical public base URL even when running behind reverse proxies."""
+    configured = (
+        getattr(settings, "APP_PUBLIC_URL", "") or getattr(settings, "NEXT_PUBLIC_APP_URL", "")
+    ).strip()
+    if configured.startswith("https://") or configured.startswith("http://"):
+        if "localhost" not in configured and "127.0.0.1" not in configured:
+            return configured.rstrip("/")
+
+    fwd_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
+    fwd_host = (
+        request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+        or request.headers.get("host", "").strip()
+    )
+    if fwd_host:
+        proto = fwd_proto or ("https" if settings.is_production else request.url.scheme)
+        return f"{proto}://{fwd_host}".rstrip("/")
+
+    if configured:
+        return configured.rstrip("/")
+    return str(request.base_url).rstrip("/")
+
+
+def _get_google_redirect_uri(request: Request) -> str:
+    explicit = getattr(settings, "GOOGLE_REDIRECT_URI", "").strip()
+    if explicit:
+        return explicit
+    return f"{_get_public_base_url(request)}/v1/auth/google/callback"
+
+
+def _is_google_oauth_configured() -> bool:
+    return bool(
+        getattr(settings, "GOOGLE_CLIENT_ID", "").strip()
+        and getattr(settings, "GOOGLE_CLIENT_SECRET", "").strip()
+    )
+
+
+def _pkce_s256(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def _sign_google_oauth_state(payload: dict) -> str:
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+    sig = hmac.new(
+        settings.API_SECRET_KEY.encode("utf-8"),
+        b64.encode("ascii"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def _verify_google_oauth_state(raw_cookie: str | None) -> dict | None:
+    if not raw_cookie or "." not in raw_cookie:
+        return None
+    b64, sig = raw_cookie.split(".", 1)
+    expected_sig = hmac.new(
+        settings.API_SECRET_KEY.encode("utf-8"),
+        b64.encode("ascii"),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(sig, expected_sig):
+        return None
+    try:
+        padded = b64 + "=" * (-len(b64) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(data, dict) or int(data.get("exp", 0)) < int(time.time()):
+        return None
+    return data
+
+
+def _decode_jwt_payload(jwt_token: str) -> dict:
+    parts = jwt_token.split(".")
+    if len(parts) < 2:
+        raise ValueError("Invalid Google id_token format.")
+    b64 = parts[1] + "=" * (-len(parts[1]) % 4)
+    return json.loads(base64.urlsafe_b64decode(b64.encode("ascii")).decode("utf-8"))
+
+
+async def _exchange_google_code(
+    *,
+    code: str,
+    code_verifier: str,
+    redirect_uri: str,
+    expected_nonce: str,
+) -> dict:
+    """
+    Exchanges authorization code over TLS with Google's token endpoint and verifies
+    id_token claims (iss, aud, exp, nonce, email_verified) + userinfo consistency.
+    """
+    client_id = settings.GOOGLE_CLIENT_ID.strip()
+    client_secret = settings.GOOGLE_CLIENT_SECRET.strip()
+
+    async with httpx.AsyncClient(timeout=12.0) as client:
+        token_res = await client.post(
+            GOOGLE_TOKEN_URL,
+            data={
+                "code": code,
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+                "code_verifier": code_verifier,
+            },
+            headers={"Accept": "application/json"},
+        )
+        if token_res.status_code != 200:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={"code": "GOOGLE_TOKEN_EXCHANGE_FAILED", "message": "Google authorization code exchange failed."},
+            )
+        token_data = token_res.json()
+        access_token = token_data.get("access_token")
+        id_token = token_data.get("id_token")
+        if not access_token or not id_token:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={"code": "GOOGLE_TOKEN_MISSING", "message": "Incomplete token response from Google."},
+            )
+
+        claims = _decode_jwt_payload(id_token)
+        if claims.get("iss") not in {"https://accounts.google.com", "accounts.google.com"}:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={"code": "GOOGLE_INVALID_ISS", "message": "Unexpected identity token issuer."},
+            )
+        if claims.get("aud") != client_id:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={"code": "GOOGLE_INVALID_AUD", "message": "Google identity token audience mismatch."},
+            )
+        if int(claims.get("exp", 0)) <= int(time.time()):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={"code": "GOOGLE_TOKEN_EXPIRED", "message": "Google identity token has expired."},
+            )
+        if not expected_nonce or not hmac.compare_digest(str(claims.get("nonce", "")), expected_nonce):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={"code": "GOOGLE_INVALID_NONCE", "message": "Google authentication nonce mismatch."},
+            )
+
+        userinfo_res = await client.get(
+            GOOGLE_USERINFO_URL,
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if userinfo_res.status_code != 200:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={"code": "GOOGLE_USERINFO_FAILED", "message": "Could not load verified profile from Google."},
+            )
+        userinfo = userinfo_res.json()
+
+    email = str(userinfo.get("email") or claims.get("email") or "").strip()
+    email_verified = bool(userinfo.get("email_verified") and claims.get("email_verified"))
+    if not email or not email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "GOOGLE_EMAIL_UNVERIFIED", "message": "Your Google account email address is not verified."},
+        )
+
+    return {"email": email, "sub": userinfo.get("sub") or claims.get("sub")}
+
+
+@router.get("/google/config")
+async def google_oauth_config(request: Request):
+    """Reports whether Google Sign-In is configured on this deployment."""
+    return {
+        "enabled": _is_google_oauth_configured(),
+        "provider": "google",
+        "redirect_uri": _get_google_redirect_uri(request),
+    }
+
+
+@router.get("/google/start")
+async def google_oauth_start(
+    request: Request,
+    mode: str = "login",
+    next: str = "/",
+):
+    """Starts PKCE + state-protected Google OAuth 2.0 Sign-In / Sign-Up."""
+    auth_mode = "signup" if mode == "signup" else "login"
+    safe_next = _validate_internal_redirect(next, "/")
+    base_url = _get_public_base_url(request)
+
+    if not _is_google_oauth_configured():
+        return RedirectResponse(
+            url=f"{base_url}/{auth_mode}?google_error=not_configured",
+            status_code=status.HTTP_302_FOUND,
+        )
+
+    state = generate_secure_token(24)
+    nonce = generate_secure_token(24)
+    code_verifier = secrets.token_urlsafe(48)
+    redirect_uri = _get_google_redirect_uri(request)
+
+    signed_state = _sign_google_oauth_state(
+        {
+            "state": state,
+            "nonce": nonce,
+            "code_verifier": code_verifier,
+            "next": safe_next,
+            "mode": auth_mode,
+            "exp": int(time.time()) + GOOGLE_OAUTH_TTL_SECONDS,
+        }
+    )
+
+    params = urlencode(
+        {
+            "client_id": settings.GOOGLE_CLIENT_ID.strip(),
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "nonce": nonce,
+            "code_challenge": _pkce_s256(code_verifier),
+            "code_challenge_method": "S256",
+            "prompt": "select_account",
+        }
+    )
+
+    resp = RedirectResponse(url=f"{GOOGLE_AUTH_URL}?{params}", status_code=status.HTTP_302_FOUND)
+    is_https = (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto", "").lower() == "https"
+        or settings.is_production
+    )
+    resp.set_cookie(
+        key=GOOGLE_OAUTH_COOKIE,
+        value=signed_state,
+        max_age=GOOGLE_OAUTH_TTL_SECONDS,
+        expires=GOOGLE_OAUTH_TTL_SECONDS,
+        path="/",
+        secure=is_https,
+        httponly=True,
+        samesite="lax",
+    )
+    return resp
+
+
+@router.get("/google/callback")
+async def google_oauth_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """Handles Google OAuth 2.0 callback, verifies user identity, and issues session cookies."""
+    base_url = _get_public_base_url(request)
+    is_https = (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto", "").lower() == "https"
+        or settings.is_production
+    )
+
+    def _error_redirect(target_mode: str, err_code: str) -> RedirectResponse:
+        err_resp = RedirectResponse(
+            url=f"{base_url}/{target_mode}?google_error={err_code}",
+            status_code=status.HTTP_302_FOUND,
+        )
+        err_resp.delete_cookie(
+            key=GOOGLE_OAUTH_COOKIE,
+            path="/",
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+        )
+        return err_resp
+
+    state_data = _verify_google_oauth_state(request.cookies.get(GOOGLE_OAUTH_COOKIE))
+    auth_mode = "signup" if (state_data and state_data.get("mode") == "signup") else "login"
+
+    if error:
+        err_code = "cancelled" if error == "access_denied" else "oauth_failed"
+        return _error_redirect(auth_mode, err_code)
+
+    if (
+        not state_data
+        or not state
+        or not hmac.compare_digest(str(state_data.get("state", "")), state)
+        or not code
+    ):
+        return _error_redirect(auth_mode, "invalid_state")
+
+    if not _is_google_oauth_configured():
+        return _error_redirect(auth_mode, "not_configured")
+
+    try:
+        profile = await _exchange_google_code(
+            code=code,
+            code_verifier=str(state_data["code_verifier"]),
+            redirect_uri=_get_google_redirect_uri(request),
+            expected_nonce=str(state_data["nonce"]),
+        )
+        clean_email = normalize_email(profile["email"])
+    except HTTPException as exc:
+        logger.warning(f"Google OAuth verification rejected: {exc.detail}")
+        return _error_redirect(auth_mode, "verification_failed")
+    except Exception as exc:
+        logger.error(f"Google OAuth callback failed: {exc!r}")
+        return _error_redirect(auth_mode, "oauth_failed")
+
+    stmt = select(User).where(User.email == clean_email)
+    res = await db.execute(stmt)
+    user = res.scalar_one_or_none()
+    now = utc_now()
+
+    if user:
+        if not user.is_active:
+            return _error_redirect(auth_mode, "account_disabled")
+        # Prevent pre-hijack takeover: clear unverified password credentials when claiming via Google
+        if user.email_verified_at is None:
+            user.password_hash = ""
+            user.email_verified_at = now
+            await db.execute(
+                update(OneTimeToken)
+                .where(
+                    OneTimeToken.user_id == user.id,
+                    OneTimeToken.used_at.is_(None),
+                )
+                .values(used_at=now)
+            )
+    else:
+        user = User(
+            email=clean_email,
+            password_hash="",
+            plan="free",
+            email_verified_at=now,
+        )
+        db.add(user)
+        try:
+            await db.flush()
+            starter_credits = 10
+            db.add(
+                UsageLedger(
+                    user_id=user.id,
+                    credits=-starter_credits,
+                    entry_type="signup_grant",
+                    reason="Starter credits on Google signup",
+                    pages=starter_credits,
+                )
+            )
+        except IntegrityError:
+            await db.rollback()
+            res = await db.execute(select(User).where(User.email == clean_email))
+            user = res.scalar_one_or_none()
+            if not user or not user.is_active:
+                return _error_redirect(auth_mode, "oauth_failed")
+
+    safe_next = _validate_internal_redirect(state_data.get("next"), "/")
+    is_admin = (
+        user.email.lower() == getattr(settings, "ADMIN_EMAIL", "admin@openocr.org").strip().lower()
+        or user.plan.lower() == "admin"
+    )
+    destination = "/admin/support" if is_admin else safe_next
+
+    redirect_resp = RedirectResponse(
+        url=f"{base_url}{destination}",
+        status_code=status.HTTP_302_FOUND,
+    )
+    redirect_resp.delete_cookie(
+        key=GOOGLE_OAUTH_COOKIE,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+    )
+
+    await _issue_auth_session(
+        user=user,
+        request=request,
+        response=redirect_resp,
+        db=db,
+        remember_me=True,
+    )
+
+    logger.info(
+        f"Google OAuth login succeeded for user_id={user.id} ({mask_email(clean_email)})",
+        extra={"user_id": user.id, "action": "google_oauth_success"},
+    )
+    return redirect_resp

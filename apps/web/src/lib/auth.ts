@@ -216,6 +216,20 @@ export const authApi = {
       skipAuthRedirect: true,
     });
   },
+
+  async getGoogleAuthConfig(): Promise<{
+    enabled: boolean;
+    provider: string;
+    redirect_uri?: string;
+  }> {
+    return apiClient<{ enabled: boolean; provider: string; redirect_uri?: string }>(
+      "/v1/auth/google/config",
+      {
+        method: "GET",
+        skipAuthRedirect: true,
+      }
+    );
+  },
 };
 
 export { validateInternalRedirect, ApiError };
