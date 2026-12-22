@@ -447,7 +447,7 @@ export default function PlaygroundPage() {
 
             {/* Full-Height Spacious Workspace: Left (7 cols) Data, Right (5 cols) Preview */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:h-[calc(100vh-145px)] lg:min-h-[700px] lg:max-h-[980px]">
-              <div className="lg:col-span-7 xl:col-span-7 h-[620px] lg:h-full min-h-0 flex flex-col">
+              <div className="lg:col-span-7 xl:col-span-7 min-w-0 h-[620px] lg:h-full min-h-0 flex flex-col">
                 <ResultsPanel
                   result={result}
                   fileName={activeFileName}
@@ -459,7 +459,7 @@ export default function PlaygroundPage() {
                 />
               </div>
 
-              <div className="lg:col-span-5 xl:col-span-5 h-[640px] lg:h-full min-h-0 flex flex-col">
+              <div className="lg:col-span-5 xl:col-span-5 min-w-0 h-[640px] lg:h-full min-h-0 flex flex-col">
                 <DocumentViewer
                   fileName={activeFileName}
                   result={result}
@@ -493,7 +493,7 @@ export default function PlaygroundPage() {
             <div className="flex flex-col">
               {result && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:h-[740px]">
-                  <div className="lg:col-span-7 xl:col-span-7 h-[620px] lg:h-full min-h-0 flex flex-col">
+                  <div className="lg:col-span-7 xl:col-span-7 min-w-0 h-[620px] lg:h-full min-h-0 flex flex-col">
                     <ResultsPanel
                       result={result}
                       fileName={activeFileName}
@@ -505,7 +505,7 @@ export default function PlaygroundPage() {
                     />
                   </div>
 
-                  <div className="lg:col-span-5 xl:col-span-5 h-[640px] lg:h-full min-h-0 flex flex-col">
+                  <div className="lg:col-span-5 xl:col-span-5 min-w-0 h-[640px] lg:h-full min-h-0 flex flex-col">
                     <DocumentViewer
                       fileName={activeFileName}
                       result={result}

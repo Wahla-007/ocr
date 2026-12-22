@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import {
   ZoomIn,
@@ -44,7 +44,12 @@ export function DocumentViewer({
   uploadedPreviewUrl,
   isSample,
 }: DocumentViewerProps) {
-  const [zoom, setZoom] = useState(0.9);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+  const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState<number>(0);
   const [showFieldBboxes, setShowFieldBboxes] = useState(true);
   const [showTableBboxes, setShowTableBboxes] = useState(true);
@@ -93,9 +98,27 @@ export function DocumentViewer({
 
   useEffect(() => {
     setCurrentPage(1);
+    setZoom(1);
+    setRotation(0);
     setImgFailed(false);
     setImageDimensions(null);
   }, [result?.id, fileName]);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      setViewportSize({
+        width: Math.floor(rect.width),
+        height: Math.floor(rect.height),
+      });
+    };
+    measure();
+    const observer = new ResizeObserver(() => measure());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     setImgFailed(false);
@@ -740,10 +763,33 @@ export function DocumentViewer({
 
   const activeField = pageFields.find((f) => f.key === (hoveredFieldKey || selectedFieldKey));
 
+  // Auto-fit logical document canvas cleanly inside viewport so right/bottom edges never truncate
+  const isQuarterTurn = rotation % 180 !== 0;
+  const baseW = previewSource ? (naturalWidth || 540) : !isSample ? 520 : 540;
+  const baseH = previewSource ? (naturalHeight || 680) : !isSample ? 640 : 680;
+  const availW = Math.max(0, viewportSize.width - 24);
+  const availH = Math.max(0, viewportSize.height - 24);
+  const orientedW = isQuarterTurn ? baseH : baseW;
+  const orientedH = isQuarterTurn ? baseW : baseH;
+
+  let fitScale = 0.85;
+  if (availW > 0 && availH > 0) {
+    const fitBoth = Math.min(availW / orientedW, availH / orientedH, 1);
+    if (previewSource) {
+      const fitWidth = Math.min(availW / orientedW, 1);
+      fitScale = orientedW * fitBoth >= Math.min(availW * 0.55, 260) ? fitBoth : fitWidth;
+    } else {
+      fitScale = fitBoth;
+    }
+  }
+  const effectiveScale = Math.max(0.25, fitScale * zoom);
+  const scaledBoxW = Math.max(1, Math.round(orientedW * effectiveScale));
+  const scaledBoxH = Math.max(1, Math.round(orientedH * effectiveScale));
+
   return (
-    <div className="w-full flex flex-col h-full border border-zinc-200 dark:border-[#292d30] rounded-[12px] bg-white dark:bg-[#000000] overflow-hidden shadow-none relative">
+    <div className="w-full min-w-0 flex flex-col h-full border border-zinc-200 dark:border-[#292d30] rounded-[12px] bg-white dark:bg-[#000000] overflow-hidden shadow-none relative">
       {/* Top Document Viewer Bar - Clean & Minimal */}
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-zinc-200 dark:border-[#292d30] bg-white dark:bg-[#000000] text-xs font-mono select-none shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-b border-zinc-200 dark:border-[#292d30] bg-white dark:bg-[#000000] text-xs font-mono select-none shrink-0">
         <div className="flex items-center gap-2 truncate min-w-0">
           <FileText className="w-3.5 h-3.5 text-purple-600 dark:text-[#9281f7] shrink-0" />
           <span className="font-sans font-medium text-zinc-900 dark:text-white truncate text-xs">
@@ -778,7 +824,7 @@ export function DocumentViewer({
 
           <button
             type="button"
-            onClick={() => setZoom(0.9)}
+            onClick={handleResetZoom}
             className="text-zinc-500 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white px-2 py-0.5 transition-colors"
           >
             Fit
@@ -805,33 +851,44 @@ export function DocumentViewer({
         </div>
       </div>
 
-      {/* Main Light Table Viewport - Clean Contrast Background */}
-      <div className="flex-1 min-h-0 overflow-auto p-4 flex bg-zinc-100/70 dark:bg-[#000000] relative">
+      {/* Main Light Table Viewport - Auto-Fit Responsive Container */}
+      <div
+        ref={viewportRef}
+        className="flex-1 min-h-0 min-w-0 overflow-auto p-3 flex bg-zinc-100/70 dark:bg-[#000000] relative"
+      >
         <div
-          className={`relative m-auto shrink-0 transition-transform duration-100 ease-out origin-center border border-zinc-300 dark:border-zinc-700/70 shadow-2xl rounded-sm ${
-            previewSource ? "max-w-full" : ""
-          }`}
+          className="m-auto shrink-0 flex items-center justify-center"
           style={{
-            transform: `scale(${zoom}) rotate(${rotation}deg)`,
-            filter: privacyBlur ? "blur(8px)" : "none",
+            width: `${scaledBoxW}px`,
+            height: `${scaledBoxH}px`,
           }}
         >
-          {previewSource ? (
-            <img
-              src={previewSource}
-              alt={fileName || "Document preview specimen"}
-              onLoad={(e) => {
-                setImageDimensions({
-                  width: e.currentTarget.naturalWidth,
-                  height: e.currentTarget.naturalHeight,
-                });
-              }}
-              onError={() => setImgFailed(true)}
-              className="block max-w-full max-h-[660px] w-auto h-auto object-contain select-none pointer-events-none"
-            />
-          ) : (
-            renderSpecimenCanvas()
-          )}
+          <div
+            className="relative shrink-0 transition-transform duration-100 ease-out border border-zinc-300 dark:border-zinc-700/70 shadow-2xl rounded-sm"
+            style={{
+              width: `${baseW}px`,
+              height: `${baseH}px`,
+              transform: `scale(${effectiveScale}) rotate(${rotation}deg)`,
+              transformOrigin: "center center",
+              filter: privacyBlur ? "blur(8px)" : "none",
+            }}
+          >
+            {previewSource ? (
+              <img
+                src={previewSource}
+                alt={fileName || "Document preview specimen"}
+                onLoad={(e) => {
+                  setImageDimensions({
+                    width: e.currentTarget.naturalWidth,
+                    height: e.currentTarget.naturalHeight,
+                  });
+                }}
+                onError={() => setImgFailed(true)}
+                className="block w-full h-full object-contain select-none pointer-events-none"
+              />
+            ) : (
+              renderSpecimenCanvas()
+            )}
 
           {/* Tracing-Paper Overlays: Detected Bounding Boxes */}
           {showFieldBboxes && (
@@ -950,6 +1007,7 @@ export function DocumentViewer({
               })}
             </div>
           )}
+          </div>
         </div>
       </div>
     </div>

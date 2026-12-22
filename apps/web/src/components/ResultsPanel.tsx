@@ -163,9 +163,9 @@ export function ResultsPanel({
   const jsonContent = JSON.stringify(result, null, 2);
 
   return (
-    <div className="w-full flex flex-col h-full border border-zinc-200 dark:border-[#292d30] rounded-[12px] bg-white dark:bg-[#000000] overflow-hidden shadow-none">
+    <div className="w-full min-w-0 flex flex-col h-full border border-zinc-200 dark:border-[#292d30] rounded-[12px] bg-white dark:bg-[#000000] overflow-hidden shadow-none">
       {/* Top Header Summary Bar - Minimal & Clean */}
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-zinc-200 dark:border-[#292d30] bg-white dark:bg-[#000000] text-xs font-mono select-none shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-b border-zinc-200 dark:border-[#292d30] bg-white dark:bg-[#000000] text-xs font-mono select-none shrink-0">
         <div className="flex items-center gap-2">
           <span className="font-sans font-medium text-zinc-900 dark:text-white text-sm">
             Extracted Data
@@ -210,36 +210,36 @@ export function ResultsPanel({
       {/* Main Tabs Container - Calm & Spacious */}
       <div className="flex-1 flex flex-col overflow-hidden p-3 sm:p-4 min-h-0">
         <Tabs defaultValue="fields" className="flex-1 flex flex-col overflow-hidden min-h-0">
-          {/* Minimalist Tabs Navigation - Spaced Justifiably Across Full Width */}
+          {/* Minimalist Tabs Navigation - Spaced Cleanly on Desktop & Mobile */}
           <div className="w-full border-b border-zinc-200 dark:border-[#292d30] shrink-0 overflow-x-auto scrollbar-none">
-            <TabsList className="border-none w-full min-w-full grid grid-cols-5 bg-transparent p-0">
+            <TabsList className="border-none w-full min-w-max sm:min-w-full flex sm:grid sm:grid-cols-5 items-center gap-3 sm:gap-0 bg-transparent p-0">
               <TabsTrigger
                 value="fields"
-                className="w-full text-center py-2 px-1 text-xs font-mono text-zinc-500 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white transition-colors border-b-2 border-transparent data-[state=active]:text-purple-600 dark:data-[state=active]:text-white data-[state=active]:border-purple-600 dark:data-[state=active]:border-[#9281f7] data-[state=active]:bg-transparent -mb-px whitespace-nowrap"
+                className="sm:w-full text-center py-2 px-2 sm:px-1 text-xs font-mono text-zinc-500 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white transition-colors border-b-2 border-transparent data-[state=active]:text-purple-600 dark:data-[state=active]:text-white data-[state=active]:border-purple-600 dark:data-[state=active]:border-[#9281f7] data-[state=active]:bg-transparent -mb-px whitespace-nowrap"
               >
                 Fields ({fields.length})
               </TabsTrigger>
               <TabsTrigger
                 value="tables"
-                className="w-full text-center py-2 px-1 text-xs font-mono text-zinc-500 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white transition-colors border-b-2 border-transparent data-[state=active]:text-purple-600 dark:data-[state=active]:text-white data-[state=active]:border-purple-600 dark:data-[state=active]:border-[#9281f7] data-[state=active]:bg-transparent -mb-px whitespace-nowrap"
+                className="sm:w-full text-center py-2 px-2 sm:px-1 text-xs font-mono text-zinc-500 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white transition-colors border-b-2 border-transparent data-[state=active]:text-purple-600 dark:data-[state=active]:text-white data-[state=active]:border-purple-600 dark:data-[state=active]:border-[#9281f7] data-[state=active]:bg-transparent -mb-px whitespace-nowrap"
               >
                 Tables ({tables.length})
               </TabsTrigger>
               <TabsTrigger
                 value="text"
-                className="w-full text-center py-2 px-1 text-xs font-mono text-zinc-500 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white transition-colors border-b-2 border-transparent data-[state=active]:text-purple-600 dark:data-[state=active]:text-white data-[state=active]:border-purple-600 dark:data-[state=active]:border-[#9281f7] data-[state=active]:bg-transparent -mb-px whitespace-nowrap"
+                className="sm:w-full text-center py-2 px-2 sm:px-1 text-xs font-mono text-zinc-500 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white transition-colors border-b-2 border-transparent data-[state=active]:text-purple-600 dark:data-[state=active]:text-white data-[state=active]:border-purple-600 dark:data-[state=active]:border-[#9281f7] data-[state=active]:bg-transparent -mb-px whitespace-nowrap"
               >
                 Text
               </TabsTrigger>
               <TabsTrigger
                 value="markdown"
-                className="w-full text-center py-2 px-1 text-xs font-mono text-zinc-500 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white transition-colors border-b-2 border-transparent data-[state=active]:text-purple-600 dark:data-[state=active]:text-white data-[state=active]:border-purple-600 dark:data-[state=active]:border-[#9281f7] data-[state=active]:bg-transparent -mb-px whitespace-nowrap"
+                className="sm:w-full text-center py-2 px-2 sm:px-1 text-xs font-mono text-zinc-500 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white transition-colors border-b-2 border-transparent data-[state=active]:text-purple-600 dark:data-[state=active]:text-white data-[state=active]:border-purple-600 dark:data-[state=active]:border-[#9281f7] data-[state=active]:bg-transparent -mb-px whitespace-nowrap"
               >
                 Markdown
               </TabsTrigger>
               <TabsTrigger
                 value="json"
-                className="w-full text-center py-2 px-1 text-xs font-mono text-zinc-500 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white transition-colors border-b-2 border-transparent data-[state=active]:text-purple-600 dark:data-[state=active]:text-white data-[state=active]:border-purple-600 dark:data-[state=active]:border-[#9281f7] data-[state=active]:bg-transparent -mb-px whitespace-nowrap"
+                className="sm:w-full text-center py-2 px-2 sm:px-1 text-xs font-mono text-zinc-500 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white transition-colors border-b-2 border-transparent data-[state=active]:text-purple-600 dark:data-[state=active]:text-white data-[state=active]:border-purple-600 dark:data-[state=active]:border-[#9281f7] data-[state=active]:bg-transparent -mb-px whitespace-nowrap"
               >
                 JSON
               </TabsTrigger>

@@ -82,45 +82,45 @@ export function Header({
   const navLinks = [
     { href: "/solutions", label: "Solutions" },
     { href: "/api", label: "API" },
-    { href: "/docs", label: "Documentation" },
+    { href: "/docs", label: "Docs" },
     { href: "/pricing", label: "Pricing" },
-    { href: "/self-hosted", label: "Self-Hosted Solution" },
+    { href: "/self-hosted", label: "Self-Hosted" },
     { href: "/support", label: "Support" },
   ];
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-zinc-200 dark:border-[#292d30] bg-white/95 dark:bg-[#000000]/95 backdrop-blur-[25px] px-4 sm:px-8 py-2.5 transition-colors select-none">
-      <div className="max-w-[1720px] mx-auto flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-40 w-full border-b border-zinc-200 dark:border-[#292d30] bg-white/95 dark:bg-[#000000]/95 backdrop-blur-[25px] px-3 sm:px-6 lg:px-8 py-2.5 transition-colors select-none">
+      <div className="max-w-[1720px] mx-auto flex items-center justify-between gap-2 sm:gap-4 min-w-0">
         {/* Brand Logo - Button for Light Table Studio */}
-        <div className="flex items-center gap-6 sm:gap-8">
+        <div className="flex items-center gap-4 xl:gap-8 min-w-0 shrink-0">
           <Link
             href="/"
-            className="flex items-center gap-2.5 px-2.5 py-1.5 -ml-2 rounded-[6px] border border-transparent hover:border-zinc-200 dark:hover:border-[#292d30] hover:bg-zinc-100 dark:hover:bg-[#0b0e14] active:bg-zinc-200 dark:active:bg-[#14171f] text-left transition-all cursor-pointer group select-none"
+            className="flex items-center gap-2 px-1.5 sm:px-2.5 py-1.5 -ml-1 sm:-ml-2 rounded-[6px] border border-transparent hover:border-zinc-200 dark:hover:border-[#292d30] hover:bg-zinc-100 dark:hover:bg-[#0b0e14] active:bg-zinc-200 dark:active:bg-[#14171f] text-left transition-all cursor-pointer group select-none"
             title="Light Table Studio (Home)"
             aria-label="Open Light Table Studio"
           >
-            <div className="h-6 w-6 rounded-[4px] bg-zinc-900 text-white dark:bg-white dark:text-black flex items-center justify-center font-mono font-bold text-xs shadow-none group-hover:bg-[#9281f7] group-hover:text-black transition-colors">
+            <div className="h-6 w-6 rounded-[4px] bg-zinc-900 text-white dark:bg-white dark:text-black flex items-center justify-center font-mono font-bold text-xs shadow-none group-hover:bg-[#9281f7] group-hover:text-black transition-colors shrink-0">
               //
             </div>
             <div className="flex items-center gap-2">
-              <span className="font-serif font-bold text-base tracking-tight text-zinc-900 dark:text-white transition-colors">
+              <span className="font-serif font-bold text-[15px] sm:text-base tracking-tight text-zinc-900 dark:text-white transition-colors">
                 OpenOCR
               </span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-[6px] border border-zinc-200 dark:border-[#292d30] text-zinc-500 dark:text-[#a1a4a5] bg-zinc-50 dark:bg-[#000000] group-hover:border-[#9281f7]/50 group-hover:text-purple-600 dark:group-hover:text-[#baa7ff] transition-colors">
+              <span className="hidden sm:inline-block text-[10px] font-mono px-2 py-0.5 rounded-[6px] border border-zinc-200 dark:border-[#292d30] text-zinc-500 dark:text-[#a1a4a5] bg-zinc-50 dark:bg-[#000000] group-hover:border-[#9281f7]/50 group-hover:text-purple-600 dark:group-hover:text-[#baa7ff] transition-colors">
                 v1.2
               </span>
             </div>
           </Link>
 
           {/* Primary Navigation Links */}
-          <nav className="hidden md:flex items-center gap-1">
+          <nav className="hidden lg:flex items-center gap-1">
             {navLinks.map((link) => {
               const active = pathname === link.href;
               return (
                 <Link
                   key={link.href}
                   href={link.href}
-                  className={`px-3 py-1.5 rounded-[6px] text-xs font-mono tracking-tight transition-colors ${
+                  className={`px-2.5 py-1.5 rounded-[6px] text-xs font-mono tracking-tight transition-colors whitespace-nowrap ${
                     active
                       ? "text-purple-600 dark:text-[#9281f7] font-semibold bg-purple-50 dark:bg-[#9281f7]/10 border border-purple-200 dark:border-[#9281f7]/30"
                       : "text-zinc-600 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-[#0b0e14] border border-transparent"
@@ -134,7 +134,7 @@ export function Header({
         </div>
 
         {/* Right Session Controls & Theme Toggle */}
-        <div className="flex items-center gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           {/* Assistant Trigger Button */}
           <button
             type="button"
@@ -143,12 +143,12 @@ export function Header({
                 window.dispatchEvent(new CustomEvent("open-openocr-chat"));
               }
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono rounded-[6px] bg-transparent border border-zinc-200 dark:border-[#292d30] text-zinc-600 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white hover:border-zinc-400 dark:hover:border-white transition-colors cursor-pointer"
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono rounded-[6px] bg-transparent border border-zinc-200 dark:border-[#292d30] text-zinc-600 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white hover:border-zinc-400 dark:hover:border-white transition-colors cursor-pointer"
             title="Open AI Assistant QA Chatbot"
             aria-label="Open Assistant Chatbot"
           >
             <Bot className="w-3.5 h-3.5 text-purple-600 dark:text-[#9281f7]" />
-            <span className="hidden xs:inline">Assistant</span>
+            <span>Assistant</span>
             <span className="w-1.5 h-1.5 rounded-full bg-[#3ad389]" />
           </button>
 
@@ -199,25 +199,25 @@ export function Header({
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <Link href="/login">
-                <Button variant="subtle" size="sm">
+                <Button variant="subtle" size="xs" className="sm:h-8 sm:px-3 sm:text-xs">
                   Sign In
                 </Button>
               </Link>
               <Link href="/signup">
-                <Button variant="primary" size="sm">
+                <Button variant="primary" size="xs" className="sm:h-8 sm:px-3 sm:text-xs">
                   Register
                 </Button>
               </Link>
             </div>
           )}
 
-          {/* Mobile Menu Toggle Button */}
+          {/* Mobile & Tablet Menu Toggle Button */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="md:hidden p-1.5 rounded-sm border border-[var(--line-hairline)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors focus-visible:outline-none"
+            className="lg:hidden p-1.5 rounded-sm border border-[var(--line-hairline)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors focus-visible:outline-none"
             title="Toggle Navigation Menu"
             aria-label="Toggle navigation menu"
           >
@@ -226,9 +226,9 @@ export function Header({
         </div>
       </div>
 
-      {/* Mobile Drawer Navigation Menu */}
+      {/* Mobile & Tablet Drawer Navigation Menu */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-[var(--line-hairline)] mt-2.5 pt-3 pb-2 space-y-1 bg-[var(--surface-base)] animate-in fade-in slide-in-from-top-2 duration-150">
+        <div className="lg:hidden border-t border-[var(--line-hairline)] mt-2.5 pt-3 pb-2 space-y-1 bg-[var(--surface-base)] animate-in fade-in slide-in-from-top-2 duration-150">
           {navLinks.map((link) => {
             const active = pathname === link.href;
             return (
@@ -251,6 +251,22 @@ export function Header({
               </Link>
             );
           })}
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(new CustomEvent("open-openocr-chat"));
+              }
+            }}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-sm text-xs font-mono text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Bot className="w-3.5 h-3.5 text-[#9281f7]" />
+              Open AI Assistant
+            </span>
+            <span className="w-1.5 h-1.5 rounded-full bg-[#3ad389]" />
+          </button>
         </div>
       )}
     </header>
