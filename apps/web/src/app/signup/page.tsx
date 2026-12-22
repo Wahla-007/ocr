@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
-import { authApi, evaluatePasswordStrength } from "@/lib/auth";
+import { authApi, evaluatePasswordStrength, validateEmailInput } from "@/lib/auth";
 import { GoogleAuthButton, getGoogleErrorMessage } from "@/components/GoogleAuthButton";
 import { ArrowRight, CheckCircle2, AlertCircle, ShieldCheck, MailCheck } from "lucide-react";
 
@@ -14,6 +14,7 @@ export default function SignupPage() {
   const router = useRouter();
   const [nextParam, setNextParam] = useState<string | null>(null);
   const [email, setEmail] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [honeypot, setHoneypot] = useState(""); // Hidden bot honeypot
 
@@ -41,6 +42,14 @@ export default function SignupPage() {
     setErrorMsg(null);
     setSuccessMsg(null);
 
+    const emailCheck = validateEmailInput(email);
+    if (!emailCheck.valid) {
+      setEmailError(emailCheck.error);
+      setErrorMsg(emailCheck.error);
+      return;
+    }
+    setEmailError(null);
+
     if (password.length < 12) {
       setErrorMsg("Password must be at least 12 characters long per NIST SP 800-63B guidelines.");
       return;
@@ -48,7 +57,7 @@ export default function SignupPage() {
 
     setLoading(true);
     try {
-      const res = await authApi.signup(email, password, honeypot || undefined);
+      const res = await authApi.signup(emailCheck.normalized, password, honeypot || undefined);
       setSuccessMsg(
         res.message || "Registration recorded! A verification link has been dispatched to your email inbox."
       );
@@ -154,7 +163,21 @@ export default function SignupPage() {
                 autoComplete="email"
                 placeholder="you@company.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                error={emailError || undefined}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setEmail(next);
+                  if (emailError) {
+                    const res = validateEmailInput(next);
+                    setEmailError(res.valid ? null : res.error);
+                  }
+                }}
+                onBlur={() => {
+                  if (email.trim()) {
+                    const res = validateEmailInput(email);
+                    setEmailError(res.valid ? null : res.error);
+                  }
+                }}
                 disabled={loading}
               />
 

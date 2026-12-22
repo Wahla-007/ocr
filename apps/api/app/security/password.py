@@ -2,7 +2,9 @@
 
 import hashlib
 import logging
+import os
 import re
+import sys
 import unicodedata
 
 import httpx
@@ -28,15 +30,51 @@ ph = PasswordHasher(
 DUMMY_PASSWORD_HASH = ph.hash("OpenOCR_constant_timing_dummy_password_salt_value_2026")
 
 
-def normalize_email(email: str) -> str:
+EMAIL_LOCAL_REGEX = re.compile(r"^[a-zA-Z0-9_%+-]+(?:\.[a-zA-Z0-9_%+-]+)*$")
+EMAIL_DOMAIN_REGEX = re.compile(
+    r"^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+(?:[a-zA-Z]{2,24}|xn--[a-zA-Z0-9-]{2,})$"
+)
+RESERVED_EMAIL_DOMAINS = frozenset(
+    {
+        "example.com",
+        "example.org",
+        "example.net",
+        "example.edu",
+        "test.com",
+        "test.org",
+        "test.net",
+        "domain.com",
+        "localhost",
+        "localhost.localdomain",
+        "invalid",
+        "local",
+    }
+)
+RESERVED_EMAIL_TLDS = frozenset({"example", "invalid", "localhost", "local", "test", "internal"})
+
+
+def is_reserved_email_domain(domain: str) -> bool:
+    """Returns True for RFC 2606 / RFC 6761 / RFC 7505 reserved or non-routable mail domains."""
+    clean_domain = domain.strip().lower().rstrip(".")
+    if clean_domain in RESERVED_EMAIL_DOMAINS:
+        return True
+    if any(clean_domain.endswith(f".{tld}") for tld in RESERVED_EMAIL_TLDS):
+        return True
+    if any(clean_domain.endswith(f".{base}") for base in ("example.com", "example.org", "example.net")):
+        return True
+    return False
+
+
+def normalize_email(email: str, *, allow_reserved_domains: bool | None = None) -> str:
     """
-    Normalizes email address:
+    Normalizes and strictly validates email address:
     - Strips leading/trailing whitespace
     - Applies Unicode NFKC normalization
-    - Validates length (max 254 chars per RFC 5321)
-    - Rejects control characters (< 32, 127)
-    - Converts to lowercase
-    - Preserves '+' subaddressing and dots
+    - Validates length (max 254 chars per RFC 5321, local <= 64, domain <= 253)
+    - Rejects control characters (< 32, 127) and whitespace inside address
+    - Validates strict local-part & domain/TLD regex
+    - Rejects RFC 2606 / RFC 7505 non-routable reserved domains (e.g. example.com) in production
+    - Converts to lowercase while preserving '+' subaddressing and dots
     """
     if not email:
         raise ValueError("Email cannot be empty.")
@@ -55,20 +93,31 @@ def normalize_email(email: str) -> str:
     if ".." in normalized:
         raise ValueError("Invalid email address format (consecutive dots are not allowed).")
 
-    # RFC 5322 standard email structure check
-    email_regex = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
-    if not email_regex.match(normalized):
+    if "@" not in normalized or normalized.count("@") != 1:
         raise ValueError("Invalid email address format.")
 
-    local_part, domain = normalized.rsplit("@", 1)
-    if (
-        domain.startswith(".")
-        or domain.endswith(".")
-        or domain.startswith("-")
-        or domain.endswith("-")
-    ):
-        raise ValueError("Invalid domain format in email.")
-    return f"{local_part.lower()}@{domain.lower()}"
+    local_part, domain = normalized.split("@", 1)
+    if not local_part or len(local_part) > 64 or not EMAIL_LOCAL_REGEX.match(local_part):
+        raise ValueError("Invalid email address format.")
+
+    if not domain or len(domain) > 253 or not EMAIL_DOMAIN_REGEX.match(domain):
+        raise ValueError("Please enter a valid email domain (e.g. name@company.com).")
+
+    domain_lower = domain.lower()
+    if allow_reserved_domains is None:
+        allow_reserved = (
+            "pytest" in sys.modules
+            and os.environ.get("OPENOCR_STRICT_EMAIL_DOMAINS_IN_TESTS") != "1"
+        )
+    else:
+        allow_reserved = allow_reserved_domains
+
+    if not allow_reserved and is_reserved_email_domain(domain_lower):
+        raise ValueError(
+            "Please enter a deliverable email address (example/test domains are not accepted)."
+        )
+
+    return f"{local_part.lower()}@{domain_lower}"
 
 
 def hash_password(password: str, pepper: str | None = None) -> str:

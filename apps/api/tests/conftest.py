@@ -1,6 +1,7 @@
 """Pytest configuration and test database fixtures."""
 
 import pytest_asyncio
+from app.config import settings
 from app.db.models import Base
 from app.db.session import get_db
 from app.main import app
@@ -71,8 +72,13 @@ async def prepare_database():
     worker.tasks.WorkerSessionLocal = TestSessionLocal
     worker_db.WorkerSessionLocal.configure(bind=test_engine)
 
+    # Prevent tests from accidentally dispatching live SMTP emails to placeholder domains
+    orig_smtp_host = settings.SMTP_HOST
+    settings.SMTP_HOST = ""
+
     yield
 
+    settings.SMTP_HOST = orig_smtp_host
     if orig_worker_session:
         worker.tasks.WorkerSessionLocal = orig_worker_session
     app.dependency_overrides.clear()

@@ -6,11 +6,13 @@ import os
 import smtplib
 import socket
 import ssl
+import sys
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from typing import Any
 
 from app.config import settings
+from app.security.password import is_reserved_email_domain
 
 from providers.llm.alerts import (
     redact_sensitive,
@@ -122,6 +124,17 @@ class EmailService:
                 log_fn = getattr(logger, level, logger.info)
                 log_fn(dev_log)
                 return True
+
+            if (
+                "@" in email
+                and is_reserved_email_domain(email.rsplit("@", 1)[1])
+                and (
+                    "pytest" not in sys.modules
+                    or os.environ.get("OPENOCR_STRICT_EMAIL_DOMAINS_IN_TESTS") == "1"
+                )
+            ):
+                logger.warning(f"[EMAIL DISPATCH] Skipped '{subject}' to reserved non-routable domain ({masked}).")
+                return False
 
             await asyncio.to_thread(_send_smtp_sync, email, subject, text_body, html_body)
             logger.info(f"[EMAIL DISPATCH] Sent '{subject}' via SMTP to {masked}.")

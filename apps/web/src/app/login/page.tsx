@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
-import { authApi, validateInternalRedirect } from "@/lib/auth";
+import { authApi, validateEmailInput, validateInternalRedirect } from "@/lib/auth";
 import { GoogleAuthButton, getGoogleErrorMessage } from "@/components/GoogleAuthButton";
 import { ArrowRight, AlertCircle, Mail } from "lucide-react";
 
@@ -15,6 +15,7 @@ export default function LoginPage() {
   const [nextParam, setNextParam] = useState<string | null>(null);
 
   const [email, setEmail] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
   const [honeypot, setHoneypot] = useState("");
@@ -35,9 +36,13 @@ export default function LoginPage() {
   }, []);
 
   const handleResend = async () => {
-    if (!email) return;
+    const emailCheck = validateEmailInput(email);
+    if (!emailCheck.valid) {
+      setEmailError(emailCheck.error);
+      return;
+    }
     try {
-      await authApi.resendVerification(email);
+      await authApi.resendVerification(emailCheck.normalized);
       setResendStatus("A new verification dispatch was sent to your email address.");
     } catch {
       setResendStatus("Verification link dispatched if account is registered and unverified.");
@@ -46,7 +51,15 @@ export default function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !password) {
+    const emailCheck = validateEmailInput(email);
+    if (!emailCheck.valid) {
+      setEmailError(emailCheck.error);
+      setErrorMsg(emailCheck.error);
+      return;
+    }
+    setEmailError(null);
+
+    if (!password) {
       setErrorMsg("Please enter both your email address and password.");
       return;
     }
@@ -56,7 +69,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const user = await authApi.login(email.trim(), password, rememberMe, honeypot || undefined);
+      const user = await authApi.login(emailCheck.normalized, password, rememberMe, honeypot || undefined);
       // Specific logic: if logging in with admin credentials, automatically show the Admin Dashboard
       if (user.is_admin) {
         router.push("/admin/support");
@@ -156,7 +169,21 @@ export default function LoginPage() {
               autoComplete="email"
               placeholder="you@company.com"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              error={emailError || undefined}
+              onChange={(e) => {
+                const next = e.target.value;
+                setEmail(next);
+                if (emailError) {
+                  const res = validateEmailInput(next);
+                  setEmailError(res.valid ? null : res.error);
+                }
+              }}
+              onBlur={() => {
+                if (email.trim()) {
+                  const res = validateEmailInput(email);
+                  setEmailError(res.valid ? null : res.error);
+                }
+              }}
               disabled={loading}
             />
 

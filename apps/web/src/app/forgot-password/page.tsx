@@ -5,11 +5,12 @@ import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
-import { authApi } from "@/lib/auth";
+import { authApi, validateEmailInput } from "@/lib/auth";
 import { ArrowLeft, ArrowRight, CheckCircle2, AlertCircle, KeyRound, ShieldCheck } from "lucide-react";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [honeypot, setHoneypot] = useState("");
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -19,11 +20,19 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     if (loading) return;
 
+    const emailCheck = validateEmailInput(email);
+    if (!emailCheck.valid) {
+      setEmailError(emailCheck.error);
+      setErrorMsg(emailCheck.error);
+      return;
+    }
+    setEmailError(null);
+
     setErrorMsg(null);
     setLoading(true);
 
     try {
-      await authApi.forgotPassword(email, honeypot || undefined);
+      await authApi.forgotPassword(emailCheck.normalized, honeypot || undefined);
       setSubmitted(true);
     } catch (err: any) {
       // Anti-enumeration: Even on failure, show submission unless critical rate limit
@@ -120,7 +129,21 @@ export default function ForgotPasswordPage() {
                 autoComplete="email"
                 placeholder="you@company.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                error={emailError || undefined}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setEmail(next);
+                  if (emailError) {
+                    const res = validateEmailInput(next);
+                    setEmailError(res.valid ? null : res.error);
+                  }
+                }}
+                onBlur={() => {
+                  if (email.trim()) {
+                    const res = validateEmailInput(email);
+                    setEmailError(res.valid ? null : res.error);
+                  }
+                }}
                 disabled={loading}
               />
 

@@ -31,6 +31,89 @@ export interface PasswordStrengthResult {
   colorClass: string;
 }
 
+const EMAIL_LOCAL_REGEX = /^[a-zA-Z0-9_%+-]+(?:\.[a-zA-Z0-9_%+-]+)*$/;
+const EMAIL_DOMAIN_REGEX =
+  /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+(?:[a-zA-Z]{2,24}|xn--[a-zA-Z0-9-]{2,})$/;
+
+const RESERVED_EMAIL_DOMAINS = new Set([
+  "example.com",
+  "example.org",
+  "example.net",
+  "example.edu",
+  "test.com",
+  "test.org",
+  "test.net",
+  "domain.com",
+  "localhost",
+  "localhost.localdomain",
+  "invalid",
+  "local",
+]);
+
+const RESERVED_EMAIL_TLDS = ["example", "invalid", "localhost", "local", "test", "internal"];
+
+export interface EmailValidationResult {
+  valid: boolean;
+  normalized: string;
+  error: string | null;
+}
+
+/**
+ * Validates email syntax strictly and blocks non-routable RFC 2606 / RFC 7505
+ * placeholder/test domains (e.g. example.com, .test, .invalid).
+ */
+export function validateEmailInput(rawEmail: string): EmailValidationResult {
+  const normalized = (rawEmail || "").normalize("NFKC").trim();
+  if (!normalized) {
+    return { valid: false, normalized: "", error: "Please enter your email address." };
+  }
+  if (normalized.length > 254) {
+    return { valid: false, normalized, error: "Email address is too long (max 254 chars)." };
+  }
+  if (/[\x00-\x1f\x7f\s]/.test(normalized) || normalized.includes("..")) {
+    return {
+      valid: false,
+      normalized,
+      error: "Please enter a valid email address without spaces or consecutive dots.",
+    };
+  }
+
+  const parts = normalized.split("@");
+  if (parts.length !== 2) {
+    return { valid: false, normalized, error: "Please enter a valid email address (e.g. name@company.com)." };
+  }
+
+  const [localPart, domain] = parts;
+  if (!localPart || localPart.length > 64 || !EMAIL_LOCAL_REGEX.test(localPart)) {
+    return { valid: false, normalized, error: "Email username contains invalid characters or dot placement." };
+  }
+  if (!domain || domain.length > 253 || !EMAIL_DOMAIN_REGEX.test(domain)) {
+    return { valid: false, normalized, error: "Please enter a valid email domain (e.g. name@company.com)." };
+  }
+
+  const domainLower = domain.toLowerCase();
+  const isReserved =
+    RESERVED_EMAIL_DOMAINS.has(domainLower) ||
+    RESERVED_EMAIL_TLDS.some((tld) => domainLower.endsWith(`.${tld}`)) ||
+    domainLower.endsWith(".example.com") ||
+    domainLower.endsWith(".example.org") ||
+    domainLower.endsWith(".example.net");
+
+  if (isReserved) {
+    return {
+      valid: false,
+      normalized: `${localPart.toLowerCase()}@${domainLower}`,
+      error: "Please enter a real, deliverable email address (example/test domains are not accepted).",
+    };
+  }
+
+  return {
+    valid: true,
+    normalized: `${localPart.toLowerCase()}@${domainLower}`,
+    error: null,
+  };
+}
+
 /**
  * NIST SP 800-63B Passphrase Evaluator
  * Emphasizes passphrase length, entropy, and dictionary checking over arbitrary symbol rules.
