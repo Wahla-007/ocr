@@ -2,7 +2,19 @@ import React from "react";
 import Link from "next/link";
 import { SOLUTIONS_CATALOG } from "@/lib/solutionsCatalog";
 import { SITE_URL } from "@/lib/seo";
-import { ArrowRight, ChevronDown } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  CreditCard,
+  FileCode2,
+  FileDown,
+  FileText,
+  Landmark,
+  Receipt,
+  ShieldCheck,
+  UploadCloud,
+} from "lucide-react";
 
 const HOME_FAQS = [
   {
@@ -30,20 +42,32 @@ const HOME_FAQS = [
 const HOME_HOWTO_STEPS = [
   {
     step: "01",
-    name: "Upload, Ctrl+V, or POST /v1/extract",
-    text: "Drop a PDF or image onto Light Table Studio, paste a screenshot, or send multipart uploads to POST /v1/extract.",
+    name: "Upload, Paste, or Call API",
+    text: "Drop any PDF or image onto the Light Table, press Ctrl+V, or send files directly to POST /v1/extract.",
+    icon: UploadCloud,
   },
   {
     step: "02",
-    name: "Auto-classify & validate math / MRZ",
-    text: "OpenOCR detects the document schema, processes up to 500 pages in parallel chunks, snaps bounding boxes, and validates totals.",
+    name: "Auto-Classify & Validate",
+    text: "Detects schemas automatically, processes multi-page chunks, snaps bounding boxes, and verifies math & MRZ digits.",
+    icon: ShieldCheck,
   },
   {
     step: "03",
-    name: "Download JSON, CSV, or Markdown",
-    text: "Export filename-matched .json, .csv, .md, and .txt intelligence results immediately.",
+    name: "Export Clean Structured Data",
+    text: "Download filename-matched .json, .csv, .md, and .txt results or receive HMAC-signed webhook callbacks.",
+    icon: FileDown,
   },
 ];
+
+const WORKFLOW_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  "invoice-ocr": FileText,
+  "bank-statement-ocr": Landmark,
+  "receipt-ocr": Receipt,
+  "passport-mrz-ocr": ShieldCheck,
+  "pdf-to-markdown-ocr": FileCode2,
+  "id-card-ocr": CreditCard,
+};
 
 const ACTION_NAV = [
   { href: "/solutions", label: "Solutions" },
@@ -96,8 +120,8 @@ export function HomeSeoAeoSection() {
 
   return (
     <section
-      aria-label="Quick Actions and Supported Workflows"
-      className="w-full max-w-[1600px] mx-auto px-2 sm:px-4 pt-5 pb-8 space-y-3.5 border-t border-[var(--line-hairline)]"
+      aria-label="OpenOCR Platform Overview, Workflows, and Technical Reference"
+      className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 pt-12 pb-16 mt-6 space-y-14 border-t border-zinc-200 dark:border-[#292d30]"
     >
       <script
         type="application/ld+json"
@@ -112,128 +136,292 @@ export function HomeSeoAeoSection() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(solutionsListJsonLd) }}
       />
 
-      {/* Minimal Header + One-Line AEO Summary */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="font-serif text-lg sm:text-xl font-bold tracking-tight text-[var(--ink-primary)]">
+      {/* 1. Spacious Hero Overview + Key Specs */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="lg:col-span-7 space-y-4">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-zinc-200 dark:border-[#292d30] bg-zinc-50 dark:bg-[#08080a] text-[11px] font-mono text-zinc-600 dark:text-[#a1a4a5]">
+            <span className="w-2 h-2 rounded-full bg-[#9281f7]" />
+            <span>ZERO-TEMPLATE DOCUMENT INTELLIGENCE</span>
+          </div>
+
+          <h1 className="font-serif text-2xl sm:text-3xl lg:text-[34px] font-bold tracking-tight text-zinc-900 dark:text-white leading-[1.2]">
             AI OCR API &amp; Structured Document Extraction with Deterministic Validation
           </h1>
+
           <p
             data-aeo-answer="true"
-            className="text-xs text-[var(--ink-secondary)]"
+            className="text-sm sm:text-[15px] text-zinc-600 dark:text-[#a1a4a5] leading-relaxed max-w-2xl"
           >
-            Extract schema-validated JSON, CSV, and Markdown tables from invoices, bank statements,
-            receipts, passports, and multi-page PDFs with bounding boxes and deterministic math/MRZ checks.
+            Convert invoices, bank statements, receipts, passports, and multi-page PDFs directly
+            into validated JSON, CSV, and Markdown tables—complete with bounding boxes and
+            deterministic math or MRZ verification.
           </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Link
-            href="/api"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--line-strong)] hover:border-[#9281f7] text-xs font-mono text-[var(--ink-primary)] transition-colors"
-          >
-            Get API Key <ArrowRight className="w-3 h-3" />
-          </Link>
-          <Link
-            href="/docs"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--line-strong)] hover:border-[#9281f7] text-xs font-mono text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors"
-          >
-            API Docs
-          </Link>
-        </div>
-      </div>
-
-      {/* 3 Compact Points of Action */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs font-mono">
-        {HOME_HOWTO_STEPS.map((item) => (
-          <div
-            key={item.step}
-            className="px-3 py-2 rounded-[6px] border border-[var(--line-hairline)] bg-[var(--surface-subtle)] flex items-center gap-2.5"
-          >
-            <span className="text-[11px] font-bold text-[#9281f7] shrink-0">{item.step}</span>
-            <span className="text-[var(--ink-primary)] truncate">{item.name}</span>
-          </div>
-        ))}
-      </div>
-
-      {/* Workflow Chips & Compact Footer Links */}
-      <footer className="pt-1 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-[11px] font-mono">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[var(--ink-muted)] mr-1">WORKFLOWS:</span>
-          {SOLUTIONS_CATALOG.map((sol) => (
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link
-              key={sol.slug}
-              href={`/solutions/${sol.slug}`}
-              className="px-2 py-0.5 rounded-[4px] border border-[var(--line-hairline)] hover:border-[#9281f7] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors"
+              href="/api"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-[8px] bg-purple-600 hover:bg-purple-700 dark:bg-[#9281f7] dark:hover:bg-[#baa7ff] text-white dark:text-black text-xs font-mono font-semibold transition-colors"
             >
-              {sol.shortTitle}
+              <span>Get API Key</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </Link>
-          ))}
+            <Link
+              href="/docs"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-[8px] border border-zinc-200 dark:border-[#292d30] hover:border-zinc-900 dark:hover:border-white text-zinc-700 dark:text-[#f0f0f0] text-xs font-mono font-medium transition-colors"
+            >
+              <span>Read API Docs</span>
+            </Link>
+          </div>
         </div>
 
-        <nav aria-label="Platform links" className="flex flex-wrap items-center gap-3 text-[var(--ink-muted)] shrink-0">
-          {ACTION_NAV.map((item) => (
-            <Link key={item.href} href={item.href} className="hover:text-[var(--ink-primary)] transition-colors">
-              {item.label}
-            </Link>
-          ))}
-          <a href="/llms.txt" className="hover:text-[var(--ink-primary)] transition-colors">
-            llms.txt
-          </a>
-        </nav>
-      </footer>
+        <div className="lg:col-span-5 grid grid-cols-2 gap-3.5">
+          <div className="p-4 rounded-[10px] border border-zinc-200 dark:border-[#292d30] bg-white dark:bg-[#08080a] space-y-1">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 dark:text-[#6e727a]">
+              Pricing
+            </div>
+            <div className="text-base sm:text-lg font-mono font-bold text-zinc-900 dark:text-white tabular-nums">
+              $0.0010 / page
+            </div>
+            <div className="text-xs text-zinc-500 dark:text-[#a1a4a5]">
+              Packs from $10 / PKR 2,800
+            </div>
+          </div>
 
-      {/* Expandable Specs & FAQ (Collapsed by default for clean UI, crawler-accessible in SSR HTML) */}
-      <details className="group rounded-[6px] border border-[var(--line-hairline)] bg-[var(--surface-subtle)] text-xs">
-        <summary className="cursor-pointer list-none px-3 py-2 font-mono text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] flex items-center justify-between select-none">
-          <span>Technical Specifications, Comparison (Tesseract / Textract / Document AI) &amp; FAQ</span>
-          <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" />
-        </summary>
+          <div className="p-4 rounded-[10px] border border-zinc-200 dark:border-[#292d30] bg-white dark:bg-[#08080a] space-y-1">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 dark:text-[#6e727a]">
+              Multi-Page Scale
+            </div>
+            <div className="text-base sm:text-lg font-mono font-bold text-zinc-900 dark:text-white tabular-nums">
+              Up to 500 pages
+            </div>
+            <div className="text-xs text-zinc-500 dark:text-[#a1a4a5]">
+              Parallel chunk merge
+            </div>
+          </div>
 
-        <div className="px-3 pb-4 pt-2 border-t border-[var(--line-hairline)] space-y-5">
-          <div className="overflow-x-auto">
+          <div className="p-4 rounded-[10px] border border-zinc-200 dark:border-[#292d30] bg-white dark:bg-[#08080a] space-y-1">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 dark:text-[#6e727a]">
+              Output Formats
+            </div>
+            <div className="text-base sm:text-lg font-mono font-bold text-zinc-900 dark:text-white">
+              JSON · CSV · MD
+            </div>
+            <div className="text-xs text-zinc-500 dark:text-[#a1a4a5]">
+              With pixel bounding boxes
+            </div>
+          </div>
+
+          <div className="p-4 rounded-[10px] border border-zinc-200 dark:border-[#292d30] bg-white dark:bg-[#08080a] space-y-1">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 dark:text-[#6e727a]">
+              Deployment
+            </div>
+            <div className="text-base sm:text-lg font-mono font-bold text-zinc-900 dark:text-white">
+              Cloud or Air-Gap
+            </div>
+            <div className="text-xs text-zinc-500 dark:text-[#a1a4a5]">
+              Docker + local Ollama
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Three-Step Pipeline Cards */}
+      <div className="space-y-4">
+        <div className="text-[11px] font-mono uppercase tracking-widest text-zinc-500 dark:text-[#6e727a]">
+          How It Works
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          {HOME_HOWTO_STEPS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <div
+                key={item.step}
+                className="p-5 rounded-[12px] border border-zinc-200 dark:border-[#292d30] bg-white dark:bg-[#08080a] space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="px-2 py-0.5 rounded-[5px] bg-purple-500/10 text-purple-600 dark:text-[#9281f7] font-mono text-xs font-bold">
+                    {item.step}
+                  </span>
+                  <Icon className="w-4 h-4 text-zinc-400 dark:text-[#6e727a]" />
+                </div>
+                <h2 className="font-sans text-sm font-semibold text-zinc-900 dark:text-white">
+                  {item.name}
+                </h2>
+                <p className="text-xs text-zinc-600 dark:text-[#a1a4a5] leading-relaxed">
+                  {item.text}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 3. Document Workflow Cards */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="font-serif text-xl sm:text-2xl font-bold text-zinc-900 dark:text-white">
+              Document Workflows
+            </h2>
+            <p className="text-xs text-zinc-500 dark:text-[#a1a4a5]">
+              Pre-validated schemas and API endpoints tailored to each document type.
+            </p>
+          </div>
+          <Link
+            href="/solutions"
+            className="text-xs font-mono text-purple-600 dark:text-[#9281f7] hover:underline inline-flex items-center gap-1.5 shrink-0"
+          >
+            <span>View all solutions</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {SOLUTIONS_CATALOG.map((sol) => {
+            const Icon = WORKFLOW_ICONS[sol.slug] || FileText;
+            return (
+              <Link
+                key={sol.slug}
+                href={`/solutions/${sol.slug}`}
+                className="group p-4 rounded-[10px] border border-zinc-200 dark:border-[#292d30] hover:border-purple-500 dark:hover:border-[#9281f7] bg-white dark:bg-[#08080a] transition-colors flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 dark:text-[#6e727a]">
+                      {sol.categoryLabel}
+                    </span>
+                    <Icon className="w-4 h-4 text-purple-600 dark:text-[#9281f7] shrink-0" />
+                  </div>
+                  <h3 className="font-serif text-base font-bold text-zinc-900 dark:text-white group-hover:text-purple-600 dark:group-hover:text-[#baa7ff] transition-colors">
+                    {sol.shortTitle}
+                  </h3>
+                  <p className="text-xs text-zinc-600 dark:text-[#a1a4a5] leading-relaxed line-clamp-2">
+                    {sol.metaDescription}
+                  </p>
+                </div>
+
+                <div className="pt-2 border-t border-zinc-100 dark:border-[#292d30]/70 flex items-center justify-between text-[11px] font-mono text-zinc-500 dark:text-[#a1a4a5] group-hover:text-purple-600 dark:group-hover:text-[#9281f7] transition-colors">
+                  <span>Inspect schema &amp; code</span>
+                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 4. Clean Platform Comparison & Individual Expandable FAQs */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="lg:col-span-6 space-y-4">
+          <h2 className="font-serif text-xl font-bold text-zinc-900 dark:text-white">
+            How OpenOCR Compares
+          </h2>
+          <div className="overflow-x-auto rounded-[12px] border border-zinc-200 dark:border-[#292d30] bg-white dark:bg-[#08080a]">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-[var(--line-strong)] font-mono text-[10px] uppercase text-[var(--ink-muted)]">
-                  <th className="py-2 pr-3">Capability</th>
-                  <th className="py-2 pr-3 text-[#9281f7] font-bold">OpenOCR v1.2</th>
-                  <th className="py-2 pr-3">Tesseract OCR</th>
-                  <th className="py-2">AWS Textract / Google Doc AI</th>
+                <tr className="border-b border-zinc-200 dark:border-[#292d30] bg-zinc-50 dark:bg-[#0f1014] font-mono text-[10px] uppercase tracking-wider text-zinc-500 dark:text-[#6e727a]">
+                  <th className="px-4 py-3">Capability</th>
+                  <th className="px-4 py-3 text-purple-600 dark:text-[#9281f7] font-bold">
+                    OpenOCR v1.2
+                  </th>
+                  <th className="px-4 py-3">Tesseract</th>
+                  <th className="px-4 py-3">Textract / Doc AI</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--line-hairline)] text-[var(--ink-secondary)]">
+              <tbody className="divide-y divide-zinc-200 dark:divide-[#292d30]/70 text-zinc-600 dark:text-[#a1a4a5]">
                 <tr>
-                  <td className="py-2 pr-3 font-medium text-[var(--ink-primary)]">Zero-Template Schemas</td>
-                  <td className="py-2 pr-3 font-mono text-emerald-600 dark:text-[#3ad389]">Auto-classified JSON + bounding boxes</td>
-                  <td className="py-2 pr-3">Raw text only</td>
-                  <td className="py-2">Separate processors per doc type</td>
+                  <td className="px-4 py-3.5 font-medium text-zinc-900 dark:text-white">
+                    Zero-Template Schemas
+                  </td>
+                  <td className="px-4 py-3.5 font-mono text-emerald-600 dark:text-[#3ad389]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      Auto JSON + boxes
+                    </span>
+                  </td>
+                  <td className="px-4 py-3.5">Raw text only</td>
+                  <td className="px-4 py-3.5">Per-doc templates</td>
                 </tr>
                 <tr>
-                  <td className="py-2 pr-3 font-medium text-[var(--ink-primary)]">Deterministic Math &amp; MRZ</td>
-                  <td className="py-2 pr-3 font-mono text-emerald-600 dark:text-[#3ad389]">Invoice, Bank &amp; ICAO Mod-10 checks</td>
-                  <td className="py-2 pr-3">None</td>
-                  <td className="py-2">Custom post-processing required</td>
+                  <td className="px-4 py-3.5 font-medium text-zinc-900 dark:text-white">
+                    Math &amp; MRZ Checks
+                  </td>
+                  <td className="px-4 py-3.5 font-mono text-emerald-600 dark:text-[#3ad389]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      Built-in validators
+                    </span>
+                  </td>
+                  <td className="px-4 py-3.5">None</td>
+                  <td className="px-4 py-3.5">Manual code</td>
                 </tr>
                 <tr>
-                  <td className="py-2 pr-3 font-medium text-[var(--ink-primary)]">Deployment &amp; Starting Cost</td>
-                  <td className="py-2 pr-3 font-mono text-[var(--ink-primary)]">$0.0010/page · Cloud or Docker/Ollama</td>
-                  <td className="py-2 pr-3">Self-managed binary</td>
-                  <td className="py-2">$0.015 – $0.065/page (cloud lock-in)</td>
+                  <td className="px-4 py-3.5 font-medium text-zinc-900 dark:text-white">
+                    Starting Cost
+                  </td>
+                  <td className="px-4 py-3.5 font-mono font-semibold text-zinc-900 dark:text-white">
+                    $0.0010 / page
+                  </td>
+                  <td className="px-4 py-3.5">Self-managed</td>
+                  <td className="px-4 py-3.5">$0.015 – $0.065 / pg</td>
                 </tr>
               </tbody>
             </table>
           </div>
+        </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="lg:col-span-6 space-y-4">
+          <h2 className="font-serif text-xl font-bold text-zinc-900 dark:text-white">
+            Frequently Asked Questions
+          </h2>
+          <div className="space-y-2.5">
             {HOME_FAQS.map((item) => (
-              <div key={item.q} className="space-y-1">
-                <h2 className="font-serif text-xs font-bold text-[var(--ink-primary)]">{item.q}</h2>
-                <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">{item.a}</p>
-              </div>
+              <details
+                key={item.q}
+                className="group rounded-[10px] border border-zinc-200 dark:border-[#292d30] bg-white dark:bg-[#08080a] overflow-hidden"
+              >
+                <summary className="cursor-pointer list-none px-4 py-3.5 flex items-center justify-between gap-3 text-xs sm:text-[13px] font-medium text-zinc-900 dark:text-white hover:text-purple-600 dark:hover:text-[#baa7ff] transition-colors select-none">
+                  <span>{item.q}</span>
+                  <ChevronDown className="w-4 h-4 text-zinc-400 dark:text-[#6e727a] shrink-0 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="px-4 pb-4 pt-2.5 border-t border-zinc-100 dark:border-[#292d30]/70 text-xs text-zinc-600 dark:text-[#a1a4a5] leading-relaxed">
+                  {item.a}
+                </div>
+              </details>
             ))}
           </div>
         </div>
-      </details>
+      </div>
+
+      {/* 5. Clean Spaced Footer */}
+      <footer className="pt-8 border-t border-zinc-200 dark:border-[#292d30] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-zinc-500 dark:text-[#a1a4a5]">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-zinc-900 dark:text-white">OpenOCR</span>
+          <span className="text-zinc-400 dark:text-[#6e727a]">•</span>
+          <span>Light Table Studio</span>
+        </div>
+
+        <nav
+          aria-label="Platform links"
+          className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2"
+        >
+          {ACTION_NAV.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="hover:text-zinc-900 dark:hover:text-white transition-colors"
+            >
+              {item.label}
+            </Link>
+          ))}
+          <a
+            href="/llms.txt"
+            className="hover:text-zinc-900 dark:hover:text-white transition-colors"
+          >
+            llms.txt
+          </a>
+        </nav>
+      </footer>
     </section>
   );
 }
