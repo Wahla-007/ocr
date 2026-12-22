@@ -44,7 +44,7 @@ export function DocumentViewer({
   uploadedPreviewUrl,
   isSample,
 }: DocumentViewerProps) {
-  const [zoom, setZoom] = useState(0.85);
+  const [zoom, setZoom] = useState(0.9);
   const [rotation, setRotation] = useState<number>(0);
   const [showFieldBboxes, setShowFieldBboxes] = useState(true);
   const [showTableBboxes, setShowTableBboxes] = useState(true);
@@ -161,7 +161,7 @@ export function DocumentViewer({
                 Recognized Content Structure:
               </div>
               {result?.detected_lines && result.detected_lines.length > 0 ? (
-                <div className="space-y-1 max-h-[380px] overflow-y-auto pr-1">
+                <div className="space-y-1 max-h-[520px] overflow-y-auto pr-1">
                   {result.detected_lines.slice(0, 18).map((line: string, i: number) => (
                     <div key={i} className="p-1.5 rounded-sm bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60 text-[11px] text-zinc-800 dark:text-zinc-200 truncate">
                       {line}
@@ -778,7 +778,7 @@ export function DocumentViewer({
 
           <button
             type="button"
-            onClick={() => setZoom(0.85)}
+            onClick={() => setZoom(0.9)}
             className="text-zinc-500 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white px-2 py-0.5 transition-colors"
           >
             Fit
@@ -806,9 +806,11 @@ export function DocumentViewer({
       </div>
 
       {/* Main Light Table Viewport - Clean Contrast Background */}
-      <div className="flex-1 min-h-0 overflow-auto p-2 flex items-center justify-center bg-zinc-100/70 dark:bg-[#000000] relative">
+      <div className="flex-1 min-h-0 overflow-auto p-4 flex bg-zinc-100/70 dark:bg-[#000000] relative">
         <div
-          className="relative transition-transform duration-100 ease-out origin-center border border-zinc-300 dark:border-zinc-700/70 shadow-2xl rounded-sm overflow-hidden max-w-full max-h-full"
+          className={`relative m-auto shrink-0 transition-transform duration-100 ease-out origin-center border border-zinc-300 dark:border-zinc-700/70 shadow-2xl rounded-sm ${
+            previewSource ? "max-w-full" : ""
+          }`}
           style={{
             transform: `scale(${zoom}) rotate(${rotation}deg)`,
             filter: privacyBlur ? "blur(8px)" : "none",
@@ -825,7 +827,7 @@ export function DocumentViewer({
                 });
               }}
               onError={() => setImgFailed(true)}
-              className="block max-w-full max-h-full w-auto h-auto object-contain select-none pointer-events-none"
+              className="block max-w-full max-h-[660px] w-auto h-auto object-contain select-none pointer-events-none"
             />
           ) : (
             renderSpecimenCanvas()

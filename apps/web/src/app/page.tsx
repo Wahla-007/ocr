@@ -200,7 +200,7 @@ export default function PlaygroundPage() {
       />
 
       <main className="flex-1 w-full">
-        <div className="w-full max-w-[1600px] mx-auto p-2 sm:p-2.5 space-y-2 flex flex-col h-[calc(100vh-56px)] min-h-[600px] max-h-[920px] overflow-hidden">
+        <div className="w-full max-w-[1600px] mx-auto p-2 sm:p-3 space-y-3 flex flex-col">
         {errorMessage && (
           <div
             role="alert"
@@ -407,7 +407,7 @@ export default function PlaygroundPage() {
         )}
         {isProcessing ? (
           /* State 1: Processing / Extracting -> Only the smooth scanning loader is shown */
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="h-[calc(100vh-140px)] min-h-[520px] flex flex-col">
             <DocumentProcessingLoader fileName={activeFileName} />
           </div>
         ) : isUploadedDoc && result ? (
@@ -446,8 +446,8 @@ export default function PlaygroundPage() {
             </div>
 
             {/* Full-Height Spacious Workspace: Left (7 cols) Data, Right (5 cols) Preview */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 flex-1 min-h-0 overflow-hidden">
-              <div className="lg:col-span-7 xl:col-span-7 flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:h-[calc(100vh-145px)] lg:min-h-[700px] lg:max-h-[980px]">
+              <div className="lg:col-span-7 xl:col-span-7 h-[620px] lg:h-full min-h-0 flex flex-col">
                 <ResultsPanel
                   result={result}
                   fileName={activeFileName}
@@ -459,7 +459,7 @@ export default function PlaygroundPage() {
                 />
               </div>
 
-              <div className="lg:col-span-5 xl:col-span-5 flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="lg:col-span-5 xl:col-span-5 h-[640px] lg:h-full min-h-0 flex flex-col">
                 <DocumentViewer
                   fileName={activeFileName}
                   result={result}
@@ -474,9 +474,9 @@ export default function PlaygroundPage() {
             </div>
           </>
         ) : (
-          /* State 3: Initial Demo Exploration Mode -> Big Upload Section on top + Demo Workspace below */
+          /* State 3: Initial Demo Exploration Mode -> Compact Upload Dropzone + Full-Length Workspace */
           <>
-            <div className="h-[48vh] min-h-[320px] max-h-[440px] shrink-0">
+            <div className="min-h-[245px] sm:h-[268px] shrink-0">
               <DropZone
                 onFileSelected={handleFileSelected}
                 onSampleSelected={handleSampleSelected}
@@ -490,10 +490,10 @@ export default function PlaygroundPage() {
               />
             </div>
 
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div className="flex flex-col">
               {result && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 flex-1 min-h-0 overflow-hidden">
-                  <div className="lg:col-span-7 xl:col-span-7 flex-1 min-h-0 flex flex-col overflow-hidden">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:h-[740px]">
+                  <div className="lg:col-span-7 xl:col-span-7 h-[620px] lg:h-full min-h-0 flex flex-col">
                     <ResultsPanel
                       result={result}
                       fileName={activeFileName}
@@ -505,7 +505,7 @@ export default function PlaygroundPage() {
                     />
                   </div>
 
-                  <div className="lg:col-span-5 xl:col-span-5 flex-1 min-h-0 flex flex-col overflow-hidden">
+                  <div className="lg:col-span-5 xl:col-span-5 h-[640px] lg:h-full min-h-0 flex flex-col">
                     <DocumentViewer
                       fileName={activeFileName}
                       result={result}

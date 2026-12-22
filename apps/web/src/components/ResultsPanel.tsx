@@ -415,7 +415,7 @@ export function ResultsPanel({
                       </div>
                     </div>
 
-                    <div className="overflow-x-auto max-h-[380px] overflow-y-auto border border-zinc-200 dark:border-[#292d30] rounded-[6px]">
+                    <div className="overflow-x-auto max-h-[540px] overflow-y-auto border border-zinc-200 dark:border-[#292d30] rounded-[6px]">
                       <Table>
                         <TableBody>
                           {table.rows?.map((row, rIdx) => (
