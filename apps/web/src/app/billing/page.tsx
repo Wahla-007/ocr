@@ -8,6 +8,7 @@ import { authApi, AuthUser } from "@/lib/auth";
 import {
   billingApi,
   BillingStatus,
+  BILLING_MAINTENANCE_FALLBACK,
   SubscriptionData,
   InvoiceData,
   LedgerEntryData,
@@ -26,6 +27,8 @@ import {
   ArrowRight,
   Sliders,
   DollarSign,
+  Wrench,
+  Lock,
 } from "lucide-react";
 
 const TIER_LABELS: Record<string, string> = {
@@ -54,6 +57,12 @@ export default function BillingPage() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [currency, setCurrency] = useState<"USD" | "PKR">("USD");
   const [ledgerEntries, setLedgerEntries] = useState<LedgerEntryData[]>([]);
+  const [catalogMaintenance, setCatalogMaintenance] = useState<boolean>(BILLING_MAINTENANCE_FALLBACK);
+
+  const isMaintenance =
+    BILLING_MAINTENANCE_FALLBACK ||
+    Boolean(billingStatus?.billing_maintenance) ||
+    catalogMaintenance;
 
   useEffect(() => {
     loadBillingData();
@@ -70,13 +79,17 @@ export default function BillingPage() {
       }
       setUser(currentUser);
 
-      const [statusRes, invRes, ledgerRes] = await Promise.all([
+      const [statusRes, invRes, ledgerRes, catalogRes] = await Promise.all([
         billingApi.getStatus(),
         billingApi.getInvoices().catch(() => []),
         billingApi.getLedger(50).catch(() => null),
+        billingApi.getCatalog().catch(() => null),
       ]);
 
       setBillingStatus(statusRes);
+      if (catalogRes && typeof catalogRes.billing_maintenance === "boolean") {
+        setCatalogMaintenance(catalogRes.billing_maintenance);
+      }
       setInvoices(invRes);
       setLedgerEntries(ledgerRes?.entries || []);
       window.dispatchEvent(new Event("openocr-credits-updated"));
@@ -88,6 +101,12 @@ export default function BillingPage() {
   };
 
   const handleCheckout = async (planCode: string) => {
+    if (isMaintenance) {
+      setErrorMsg(
+        "Billing is temporarily under maintenance. Plan purchases are paused while only the Free plan is available."
+      );
+      return;
+    }
     setActionLoading(planCode);
     setErrorMsg(null);
     try {
@@ -153,33 +172,67 @@ export default function BillingPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="flex items-center rounded-sm border border-[var(--line-strong)] bg-[var(--surface-subtle)] p-0.5 text-xs font-mono">
-              <button
-                type="button"
-                onClick={() => setCurrency("USD")}
-                className={`px-2 py-1 rounded-sm transition-colors ${
-                  currency === "USD"
-                    ? "bg-[var(--surface-base)] text-[var(--ink-primary)] font-bold shadow-subtle"
-                    : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                }`}
-              >
-                USD ($)
-              </button>
-              <button
-                type="button"
-                onClick={() => setCurrency("PKR")}
-                className={`px-2 py-1 rounded-sm transition-colors ${
-                  currency === "PKR"
-                    ? "bg-[var(--surface-base)] text-[var(--ink-primary)] font-bold shadow-subtle"
-                    : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                }`}
-              >
-                PKR (₨)
-              </button>
+          {!isMaintenance && (
+            <div className="flex items-center gap-2">
+              <div className="flex items-center rounded-sm border border-[var(--line-strong)] bg-[var(--surface-subtle)] p-0.5 text-xs font-mono">
+                <button
+                  type="button"
+                  onClick={() => setCurrency("USD")}
+                  className={`px-2 py-1 rounded-sm transition-colors ${
+                    currency === "USD"
+                      ? "bg-[var(--surface-base)] text-[var(--ink-primary)] font-bold shadow-subtle"
+                      : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  }`}
+                >
+                  USD ($)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrency("PKR")}
+                  className={`px-2 py-1 rounded-sm transition-colors ${
+                    currency === "PKR"
+                      ? "bg-[var(--surface-base)] text-[var(--ink-primary)] font-bold shadow-subtle"
+                      : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  }`}
+                >
+                  PKR (₨)
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
+
+        {/* Maintenance Notice */}
+        {isMaintenance && (
+          <div
+            role="status"
+            className="p-4 border border-amber-500/40 bg-amber-500/10 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-sm bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                <Wrench className="w-4 h-4" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-mono text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                    Billing Temporarily Under Maintenance
+                  </span>
+                  <Badge variant="outline" className="text-[10px] border-amber-500/40 text-amber-700 dark:text-amber-300">
+                    FREE PLAN ACTIVE
+                  </Badge>
+                </div>
+                <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
+                  Plan upgrades and credit pack purchases are temporarily paused while we finalize our live payment gateway. You can continue using the Free plan (20 free credits on new signup) without interruption.
+                </p>
+              </div>
+            </div>
+            <Link href="/" className="shrink-0">
+              <Button variant="outline" size="xs" rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
+                Back to Studio
+              </Button>
+            </Link>
+          </div>
+        )}
 
         {/* Status Messages */}
         {errorMsg && (
@@ -304,57 +357,90 @@ export default function BillingPage() {
                 Acquire Credit Top-Up Packs
               </h2>
               <p className="text-xs text-[var(--ink-muted)]">
-                Direct one-time capacity expansion. Credits never expire and apply across all API keys.
+                {isMaintenance
+                  ? "Plan and credit pack purchasing is temporarily paused for payment gateway maintenance."
+                  : "Direct one-time capacity expansion. Credits never expire and apply across all API keys."}
               </p>
             </div>
-            <div className="flex items-center gap-1.5 text-xs font-mono text-[var(--semantic-success)]">
-              <ShieldCheck className="w-4 h-4" />
-              <span>PCI-DSS SAQ-A Certified (Safepay)</span>
+            <div className="flex items-center gap-1.5 text-xs font-mono text-[var(--ink-muted)]">
+              {isMaintenance ? (
+                <>
+                  <Wrench className="w-4 h-4 text-amber-500" />
+                  <span className="text-amber-600 dark:text-amber-400">Checkout Maintenance</span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="w-4 h-4 text-[var(--semantic-success)]" />
+                  <span className="text-[var(--semantic-success)]">PCI-DSS SAQ-A Certified (Safepay)</span>
+                </>
+              )}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {creditPacks.map((pack) => (
-              <div
-                key={pack.code}
-                className={`p-5 rounded-sm border bg-[var(--surface-base)] flex flex-col justify-between space-y-4 shadow-card ${
-                  pack.popular ? "border-[var(--signal)] ring-1 ring-[var(--signal)]" : "border-[var(--line-strong)]"
-                }`}
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-serif font-bold text-lg text-[var(--ink-primary)]">
-                      {pack.name}
-                    </span>
-                    {pack.popular && (
-                      <Badge variant="signal" className="text-[10px]">
-                        POPULAR
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="text-2xl font-mono font-bold tabular-nums text-[var(--ink-primary)]">
-                    {pack.price}
-                  </div>
-                  <div className="font-mono text-xs font-semibold text-[var(--signal)]">
-                    {pack.credits}
-                  </div>
-                  <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
-                    {pack.description}
+          {isMaintenance ? (
+            <div className="p-6 rounded-sm border border-[var(--line-strong)] bg-[var(--surface-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="p-2.5 rounded-sm bg-[var(--surface-base)] border border-[var(--line-hairline)] text-amber-500 shrink-0">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="font-serif font-bold text-base text-[var(--ink-primary)]">
+                    Purchases Temporarily Disabled
+                  </h3>
+                  <p className="text-xs text-[var(--ink-secondary)] max-w-xl leading-relaxed">
+                    Checkout is currently closed while we complete our live payment gateway integration.
+                    Please continue using your Free plan credits (20 free credits granted on signup). Paid plans and top-up packs will re-open shortly.
                   </p>
                 </div>
-
-                <Button
-                  variant={pack.popular ? "primary" : "secondary"}
-                  size="sm"
-                  loading={actionLoading === pack.code}
-                  onClick={() => handleCheckout(pack.code)}
-                  className="w-full"
-                >
-                  Purchase {pack.name}
-                </Button>
               </div>
-            ))}
-          </div>
+              <Button variant="secondary" size="sm" disabled className="shrink-0 opacity-60 cursor-not-allowed">
+                Checkout Under Maintenance
+              </Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {creditPacks.map((pack) => (
+                <div
+                  key={pack.code}
+                  className={`p-5 rounded-sm border bg-[var(--surface-base)] flex flex-col justify-between space-y-4 shadow-card ${
+                    pack.popular ? "border-[var(--signal)] ring-1 ring-[var(--signal)]" : "border-[var(--line-strong)]"
+                  }`}
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-serif font-bold text-lg text-[var(--ink-primary)]">
+                        {pack.name}
+                      </span>
+                      {pack.popular && (
+                        <Badge variant="signal" className="text-[10px]">
+                          POPULAR
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="text-2xl font-mono font-bold tabular-nums text-[var(--ink-primary)]">
+                      {pack.price}
+                    </div>
+                    <div className="font-mono text-xs font-semibold text-[var(--signal)]">
+                      {pack.credits}
+                    </div>
+                    <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
+                      {pack.description}
+                    </p>
+                  </div>
+
+                  <Button
+                    variant={pack.popular ? "primary" : "secondary"}
+                    size="sm"
+                    loading={actionLoading === pack.code}
+                    onClick={() => handleCheckout(pack.code)}
+                    className="w-full"
+                  >
+                    Purchase {pack.name}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Section 3: Invoices & Receipts */}

@@ -14,6 +14,8 @@ from datetime import UTC, datetime
 import httpx
 import redis.asyncio as aioredis
 from app.api.v1.auth import get_optional_user
+from app.api.v1.guest import attach_guest_cookie
+from app.billing.guest_quota import evaluate_guest_quota
 from app.billing.ledger import get_user_credit_balance
 from app.config import settings
 from app.db.models import Job, Result, User
@@ -306,29 +308,69 @@ async def extract_document(
             return job_resp
         return JobCreatedResponse(id=job_id, status="done")
 
-    # 3. Enforce paywall / credit balance for authenticated users before queuing a new paid job
+    # 3. Enforce paywall / credit balance for authenticated users and anonymous guests
+    pages_required = 1
+    if mime == "application/pdf" and content_bytes:
+        try:
+            import pypdfium2 as pdfium
+
+            pages_required = max(1, len(pdfium.PdfDocument(content_bytes)))
+        except Exception:
+            pages_required = 1
+
     if user is not None and settings.BILLING_ENABLED:
-        pages_required = 1
-        if mime == "application/pdf" and content_bytes:
-            try:
-                import pypdfium2 as pdfium
-
-                pages_required = max(1, len(pdfium.PdfDocument(content_bytes)))
-            except Exception:
-                pages_required = 1
-
         credit_balance = await get_user_credit_balance(db, user.id)
         if credit_balance < pages_required:
+            short_by = max(1, pages_required - credit_balance)
+            page_word = "1 page" if pages_required == 1 else f"{pages_required} pages"
+            cred_word = "1 credit" if credit_balance == 1 else f"{credit_balance} credits"
+            short_word = "1 credit short" if short_by == 1 else f"{short_by} credits short"
+            action_hint = (
+                "Billing is temporarily under maintenance while only the Free plan is available."
+                if settings.BILLING_MAINTENANCE
+                else "Top up credits or subscribe via Safepay at /billing."
+            )
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail={
                     "code": "INSUFFICIENT_CREDITS",
                     "message": (
-                        f"Insufficient credits: {credit_balance} available, {pages_required} required. "
-                        "Top up credits or subscribe via Safepay at /billing."
+                        f"This document is {page_word} (1 credit = 1 page). "
+                        f"You have {cred_word} left — you're {short_word}. {action_hint}"
                     ),
                     "credit_balance": credit_balance,
                     "required": pages_required,
+                },
+            )
+    elif user is None and not authorization:
+        guest_res = await evaluate_guest_quota(request, pages=pages_required)
+        attach_guest_cookie(response, request, guest_res.guest_cookie_value)
+        response.headers["X-Quota-Limit"] = str(guest_res.guest_limit)
+        response.headers["X-Quota-Remaining"] = str(guest_res.credits_remaining)
+        if not guest_res.allowed:
+            short_by = max(1, pages_required - guest_res.credits_remaining)
+            page_word = "1 page" if pages_required == 1 else f"{pages_required} pages"
+            cred_word = (
+                "1 credit"
+                if guest_res.credits_remaining == 1
+                else f"{guest_res.credits_remaining} credits"
+            )
+            short_word = "1 credit short" if short_by == 1 else f"{short_by} credits short"
+            msg = (
+                f"You've used all {guest_res.guest_limit} free guest credits (1 credit = 1 page). "
+                f"Sign in to get {guest_res.signup_bonus_credits} free credits."
+                if guest_res.credits_remaining <= 0
+                else (
+                    f"This document is {page_word} (1 credit = 1 page). "
+                    f"You have {cred_word} left, so you're {short_word}. "
+                    f"Sign in to get {guest_res.signup_bonus_credits} free credits."
+                )
+            )
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail={
+                    "code": "GUEST_CREDIT_LIMIT_REACHED",
+                    "message": msg,
                 },
             )
 

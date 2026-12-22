@@ -959,13 +959,13 @@ volumes:
           </nav>
 
           <div className="mt-8 pt-4 border-t border-zinc-200 dark:border-[#292d30] space-y-2">
-            <Link
-              href="/support"
+            <a
+              href="https://support.openocr.pro"
               className="text-[11px] text-zinc-500 hover:text-purple-600 dark:hover:text-[#9281f7] flex items-center justify-between"
             >
               <span>Submit Issue / Ticket</span>
               <LifeBuoy className="w-3 h-3" />
-            </Link>
+            </a>
           </div>
         </aside>
       </div>

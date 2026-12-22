@@ -116,6 +116,10 @@ class Settings(BaseSettings):
 
     # Billing & Safepay Gateway Settings
     BILLING_ENABLED: bool = True
+    BILLING_MAINTENANCE: bool = False
+    SIGNUP_FREE_CREDITS: int = 20
+    GUEST_FREE_CREDITS: int = 10
+    GUEST_QUOTA_TTL_SECONDS: int = 604800
     PAYMENT_PROVIDER: str = "safepay"  # 'safepay' | 'payfast'
     SAFEPAY_ENV: str = "sandbox"  # 'sandbox' | 'production'
     SAFEPAY_API_KEY: str = "sec_sandbox_test_key_openocr"

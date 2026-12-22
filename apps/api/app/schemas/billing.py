@@ -41,6 +41,7 @@ class CatalogItemResponse(BaseModel):
 
 class CatalogListResponse(BaseModel):
     items: list[CatalogItemResponse]
+    billing_maintenance: bool = False
 
 
 class OrderResponse(BaseModel):
@@ -79,6 +80,7 @@ class InvoiceResponse(BaseModel):
 
 class BillingStatusResponse(BaseModel):
     billing_enabled: bool
+    billing_maintenance: bool = False
     provider: str
     user_plan: str
     credit_balance: int

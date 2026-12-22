@@ -45,6 +45,73 @@ async function reportServerErrorToDlq(params: {
   }
 }
 
+interface GuestQuotaPayload {
+  allowed: boolean;
+  guest_limit: number;
+  credits_used: number;
+  credits_remaining: number;
+  limit_reached: boolean;
+  signup_bonus_credits: number;
+  guest_cookie_value: string;
+}
+
+function formatCreditShortfall(params: {
+  requiredPages?: number;
+  remainingCredits: number;
+  isGuest?: boolean;
+  guestLimit?: number;
+  signupBonus?: number;
+  billingMaintenance?: boolean;
+}): string {
+  const {
+    requiredPages,
+    remainingCredits,
+    isGuest = false,
+    guestLimit = 10,
+    signupBonus = 20,
+    billingMaintenance = false,
+  } = params;
+
+  if (requiredPages && requiredPages > remainingCredits) {
+    const shortBy = requiredPages - remainingCredits;
+    const pageWord = requiredPages === 1 ? "1 page" : `${requiredPages} pages`;
+    const leftWord = remainingCredits === 1 ? "1 credit" : `${remainingCredits} credits`;
+    const shortWord = shortBy === 1 ? "1 credit short" : `${shortBy} credits short`;
+    const base = `This document has ${pageWord} (1 credit = 1 page). You have ${leftWord} left, so you're ${shortWord}.`;
+    return isGuest ? `${base} Sign in free to get ${signupBonus} credits.` : base;
+  }
+
+  if (isGuest) {
+    return `You've used all ${guestLimit} free guest credits (1 credit = 1 page). Sign in free to get ${signupBonus} credits.`;
+  }
+
+  return billingMaintenance
+    ? "You have 0 credits left (1 credit = 1 page). Paid top-ups are temporarily under maintenance."
+    : "You have 0 credits left (1 credit = 1 page). Top up credits in Billing to continue.";
+}
+
+function getClientIp(req: NextRequest): string {
+  const realIp = req.headers.get("x-real-ip") || req.headers.get("X-Real-IP");
+  if (realIp?.trim()) return realIp.trim();
+  const fwdFor = req.headers.get("x-forwarded-for") || req.headers.get("X-Forwarded-For");
+  if (fwdFor?.trim()) return fwdFor.split(",")[0].trim();
+  return "127.0.0.1";
+}
+
+function applyGuestCookie(res: NextResponse, cookieValue: string | undefined, req: NextRequest): NextResponse {
+  if (!cookieValue) return res;
+  const proto = (req.headers.get("x-forwarded-proto") || req.nextUrl.protocol || "").toLowerCase();
+  const isHttps = proto.includes("https") || process.env.ENV === "production";
+  res.cookies.set("openocr_guest_id", cookieValue, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isHttps,
+    path: "/",
+    maxAge: 30 * 24 * 3600,
+  });
+  return res;
+}
+
 export async function POST(req: NextRequest) {
   const startTime = Date.now();
 
@@ -78,11 +145,18 @@ export async function POST(req: NextRequest) {
       if (statusRes.ok) {
         sessionBilling = await statusRes.json();
         if ((sessionBilling?.credit_balance ?? 0) <= 0) {
+          const isBillingMaintenance =
+            process.env.BILLING_MAINTENANCE === "true" ||
+            process.env.NEXT_PUBLIC_BILLING_MAINTENANCE === "true";
           return NextResponse.json(
             {
               error: {
                 code: "INSUFFICIENT_CREDITS",
-                message: "You have 0 credits remaining. Top up credits in Billing to continue.",
+                message: formatCreditShortfall({
+                  remainingCredits: 0,
+                  isGuest: false,
+                  billingMaintenance: isBillingMaintenance,
+                }),
                 credits_remaining: 0,
                 upgrade_url: "/billing",
               },
@@ -111,7 +185,78 @@ export async function POST(req: NextRequest) {
     req.headers.get("authorization") ||
     req.headers.get("Authorization");
 
-  const auth = sessionBilling ? null : validateApiKey(apiKeyHeader);
+  const rawApiKey = (apiKeyHeader || "").replace(/^Bearer\s+/i, "").trim();
+  const isGuestRequest =
+    !sessionBilling &&
+    (!rawApiKey ||
+      rawApiKey === "ocr_free_trial12345" ||
+      rawApiKey.startsWith("ocr_free_") ||
+      rawApiKey === "sk_live_demo1234567890");
+
+  const guestIp = getClientIp(req);
+  const guestCookieIn = req.cookies.get("openocr_guest_id")?.value || null;
+  const guestFp = req.headers.get("x-openocr-fp") || req.headers.get("X-OpenOCR-FP") || null;
+  const guestUa = req.headers.get("user-agent") || null;
+
+  let guestQuota: GuestQuotaPayload | null = null;
+  if (isGuestRequest) {
+    try {
+      const checkRes = await fetch(`${fastApiUrl}/v1/guest/check`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "OpenOCR-Web",
+          "X-Internal-Secret": process.env.API_SECRET_KEY || "",
+        },
+        body: JSON.stringify({
+          pages: 1,
+          client_ip: guestIp,
+          guest_cookie: guestCookieIn,
+          fingerprint: guestFp,
+          user_agent: guestUa,
+        }),
+        cache: "no-store",
+      });
+      if (checkRes.ok) {
+        guestQuota = await checkRes.json();
+        if (guestQuota && (!guestQuota.allowed || guestQuota.credits_remaining <= 0)) {
+          const deniedRes = NextResponse.json(
+            {
+              error: {
+                code: "GUEST_CREDIT_LIMIT_REACHED",
+                message: formatCreditShortfall({
+                  remainingCredits: 0,
+                  isGuest: true,
+                  guestLimit: guestQuota.guest_limit,
+                  signupBonus: guestQuota.signup_bonus_credits,
+                }),
+                credits_remaining: 0,
+                guest_limit: guestQuota.guest_limit,
+                signup_bonus_credits: guestQuota.signup_bonus_credits,
+                upgrade_url: "/signup?next=/",
+              },
+            },
+            {
+              status: 402,
+              headers: {
+                "Content-Type": "application/json",
+                "X-OpenOCR-Plan": "guest",
+                "X-OpenOCR-Credits-Used": "0",
+                "X-OpenOCR-Credits-Remaining": "0",
+                "X-OpenOCR-Guest-Limit": String(guestQuota.guest_limit),
+                "X-OpenOCR-Cost-USD": "0.0000",
+              },
+            }
+          );
+          return applyGuestCookie(deniedRes, guestQuota.guest_cookie_value, req);
+        }
+      }
+    } catch {
+      // Fall back to static key quota if internal FastAPI guest service is unreachable
+    }
+  }
+
+  const auth = sessionBilling || guestQuota ? null : validateApiKey(apiKeyHeader);
   if (auth && !auth.valid) {
     const status = auth.statusCode || 401;
     const headers: Record<string, string> = {
@@ -221,7 +366,9 @@ export async function POST(req: NextRequest) {
     const cliScript = path.join(resolvedRoot, "extract_cli.py");
     const maxPages = sessionBilling
       ? Math.min(500, Math.max(1, sessionBilling.credit_balance))
-      : auth?.record?.maxPagesPerItem || 2;
+      : guestQuota
+        ? Math.min(10, Math.max(1, guestQuota.credits_remaining))
+        : auth?.record?.maxPagesPerItem || 2;
 
     const result = await new Promise<{ stdout: string; stderr: string; code: number; aborted?: boolean }>((resolve) => {
       let stdout = "";
@@ -370,13 +517,58 @@ export async function POST(req: NextRequest) {
 
     // Check if CLI returned page limit error
     if (payload.error === "TOO_MANY_PAGES") {
+      if (guestQuota) {
+        const limitRes = NextResponse.json(
+          {
+            error: {
+              code: "GUEST_CREDIT_LIMIT_REACHED",
+              message: formatCreditShortfall({
+                requiredPages: payload.pages,
+                remainingCredits: guestQuota.credits_remaining,
+                isGuest: true,
+                guestLimit: guestQuota.guest_limit,
+                signupBonus: guestQuota.signup_bonus_credits,
+              }),
+              pages_found: payload.pages,
+              max_pages_allowed: maxPages,
+              credits_remaining: guestQuota.credits_remaining,
+              required: payload.pages,
+              guest_limit: guestQuota.guest_limit,
+              signup_bonus_credits: guestQuota.signup_bonus_credits,
+              plan: "guest",
+              upgrade_url: "/signup?next=/",
+            },
+          },
+          {
+            status: 402,
+            headers: {
+              "Content-Type": "application/json",
+              "X-OpenOCR-Plan": "guest",
+              "X-OpenOCR-Credits-Used": "0",
+              "X-OpenOCR-Credits-Remaining": String(guestQuota.credits_remaining),
+              "X-OpenOCR-Guest-Limit": String(guestQuota.guest_limit),
+              "X-OpenOCR-Cost-USD": "0.0000",
+            },
+          }
+        );
+        return applyGuestCookie(limitRes, guestQuota.guest_cookie_value, req);
+      }
+
       if (sessionBilling) {
         return NextResponse.json(
           {
             error: {
               code: "INSUFFICIENT_CREDITS",
-              message: `Insufficient credits: your account has ${sessionBilling.credit_balance} credit(s), but this document has ${payload.pages} page(s).`,
+              message: formatCreditShortfall({
+                requiredPages: payload.pages,
+                remainingCredits: sessionBilling.credit_balance,
+                isGuest: false,
+                billingMaintenance:
+                  process.env.BILLING_MAINTENANCE === "true" ||
+                  process.env.NEXT_PUBLIC_BILLING_MAINTENANCE === "true",
+              }),
               pages_found: payload.pages,
+              required: payload.pages,
               max_pages_allowed: maxPages,
               credits_remaining: sessionBilling.credit_balance,
               plan: sessionBilling.user_plan,
@@ -489,6 +681,93 @@ export async function POST(req: NextRequest) {
         credits_remaining: remainingCredits,
         rate: `$${DEFAULT_COST_PER_PAGE_USD} / page`,
       };
+    } else if (guestQuota) {
+      const consumeRes = await fetch(`${fastApiUrl}/v1/guest/consume`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "OpenOCR-Web",
+          "X-Internal-Secret": process.env.API_SECRET_KEY || "",
+        },
+        body: JSON.stringify({
+          pages: pagesCount,
+          client_ip: guestIp,
+          guest_cookie: guestQuota.guest_cookie_value || guestCookieIn,
+          fingerprint: guestFp,
+          user_agent: guestUa,
+        }),
+        cache: "no-store",
+      });
+
+      const consumeData: GuestQuotaPayload = consumeRes.ok
+        ? await consumeRes.json()
+        : { ...guestQuota, allowed: true, credits_remaining: Math.max(0, guestQuota.credits_remaining - pagesCount) };
+
+      if (!consumeData.allowed) {
+        const deniedRes = NextResponse.json(
+          {
+            error: {
+              code: "GUEST_CREDIT_LIMIT_REACHED",
+              message: formatCreditShortfall({
+                requiredPages: pagesCount,
+                remainingCredits: consumeData.credits_remaining,
+                isGuest: true,
+                guestLimit: consumeData.guest_limit,
+                signupBonus: consumeData.signup_bonus_credits,
+              }),
+              credits_remaining: consumeData.credits_remaining,
+              required: pagesCount,
+              guest_limit: consumeData.guest_limit,
+              signup_bonus_credits: consumeData.signup_bonus_credits,
+              upgrade_url: "/signup?next=/",
+            },
+          },
+          { status: 402 }
+        );
+        return applyGuestCookie(deniedRes, consumeData.guest_cookie_value, req);
+      }
+
+      responseHeaders = {
+        "X-OpenOCR-Plan": "guest",
+        "X-OpenOCR-Credits-Used": String(pagesCount),
+        "X-OpenOCR-Credits-Remaining": String(consumeData.credits_remaining),
+        "X-OpenOCR-Guest-Limit": String(consumeData.guest_limit),
+        "X-OpenOCR-Cost-USD": "0.0000",
+        "X-OpenOCR-Latency-Ms": String(latencyMs),
+      };
+
+      payload.credits_charged = pagesCount;
+      payload.billing = {
+        plan: "guest",
+        pages_billed: pagesCount,
+        cost_usd: 0,
+        credits_remaining: consumeData.credits_remaining,
+        guest_limit: consumeData.guest_limit,
+        signup_bonus_credits: consumeData.signup_bonus_credits,
+        rate: "Free Guest Trial (10 credits)",
+      };
+
+      const respondWithCookie = (body: any, initHeaders: Record<string, string>) => {
+        const res =
+          typeof body === "string"
+            ? new NextResponse(body, { headers: initHeaders })
+            : NextResponse.json(body, { headers: initHeaders });
+        return applyGuestCookie(res, consumeData.guest_cookie_value, req);
+      };
+
+      if (format === "markdown") {
+        return respondWithCookie(payload.markdown || "", {
+          ...responseHeaders,
+          "Content-Type": "text/markdown; charset=utf-8",
+        });
+      }
+      if (format === "text" || format === "plain_text") {
+        return respondWithCookie(payload.text || "", {
+          ...responseHeaders,
+          "Content-Type": "text/plain; charset=utf-8",
+        });
+      }
+      return respondWithCookie(payload, responseHeaders);
     } else {
       // Strict page limit enforcement
       const pageCheck = enforcePageLimits(auth!.record!, pagesCount);

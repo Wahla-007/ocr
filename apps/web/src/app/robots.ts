@@ -23,6 +23,8 @@ export default function robots(): MetadataRoute.Robots {
     "/pricing",
     "/self-hosted",
     "/support",
+    "/privacy",
+    "/terms",
     "/llms.txt",
     "/llms-full.txt",
   ];

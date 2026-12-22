@@ -84,7 +84,7 @@ async def test_pro_scale_safepay_checkout_and_fulfillment():
         me_res = await client.get("/v1/auth/me")
         assert me_res.status_code == 200
         assert me_res.json()["plan"] == "pro"
-        assert me_res.json()["credit_balance"] == 60010
+        assert me_res.json()["credit_balance"] == 60020
 
         status_res = await client.get("/v1/billing/status")
         assert status_res.status_code == 200
@@ -100,10 +100,10 @@ async def test_v1_extract_enforces_paywall_for_insufficient_credits():
         email = "paywall-gate@example.com"
         await _signup_and_verify(client, email)
 
-        # Drain 9 of 10 credits leaving 1 credit
+        # Drain 19 of 20 credits leaving 1 credit
         consume_res = await client.post(
             "/v1/billing/consume",
-            json={"pages": 9, "filename": "drain.pdf"},
+            json={"pages": 19, "filename": "drain.pdf"},
             headers={
                 "X-Requested-With": "OpenOCR-Web",
                 "X-Internal-Secret": settings.API_SECRET_KEY,
@@ -227,7 +227,7 @@ async def test_safepay_webhook_accepts_payment_succeeded_event():
             headers={"Content-Type": "application/json", "X-SFPY-SIGNATURE": sig},
         )
         assert wh.status_code == 200
-        assert (await client.get("/v1/auth/me")).json()["credit_balance"] == 3010
+        assert (await client.get("/v1/auth/me")).json()["credit_balance"] == 3020
 
         # Ensure double-appended ?order_id=... callback URLs from Safepay still resolve the order
         poll_res = await client.get(f"/v1/billing/orders/{order_id}%3Forder_id%3D{order_id}")

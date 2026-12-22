@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 import { authApi, AuthUser } from "@/lib/auth";
-import { billingApi } from "@/lib/billing";
+import { billingApi, BILLING_MAINTENANCE_FALLBACK } from "@/lib/billing";
 import { SITE_URL } from "@/lib/seo";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -15,6 +15,7 @@ import {
   AlertCircle,
   ChevronDown,
   Check,
+  Wrench,
 } from "lucide-react";
 
 export default function PricingPage() {
@@ -24,9 +25,18 @@ export default function PricingPage() {
   const [currency, setCurrency] = useState<"USD" | "PKR">("USD");
   const [loadingCode, setLoadingCode] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isMaintenance, setIsMaintenance] = useState<boolean>(BILLING_MAINTENANCE_FALLBACK);
 
   useEffect(() => {
     authApi.getCurrentUser().then(setUser).catch(() => setUser(null));
+    billingApi
+      .getCatalog()
+      .then((res) => {
+        if (typeof res?.billing_maintenance === "boolean") {
+          setIsMaintenance(res.billing_maintenance || BILLING_MAINTENANCE_FALLBACK);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const ratePerPageUSD = 0.001;
@@ -35,6 +45,12 @@ export default function PricingPage() {
 
   const handleCheckout = async (planCode: string) => {
     setErrorMsg(null);
+    if (isMaintenance) {
+      setErrorMsg(
+        "Billing and paid plan purchases are temporarily under maintenance. Only the Free plan is currently active."
+      );
+      return;
+    }
     if (!user) {
       router.push(`/login?next=/pricing`);
       return;
@@ -153,6 +169,30 @@ export default function PricingPage() {
           </div>
         </div>
 
+        {isMaintenance && (
+          <div
+            role="status"
+            className="p-4 border border-amber-500/40 bg-amber-500/10 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5">
+              <Wrench className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-mono text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                  Billing Under Temporary Maintenance
+                </p>
+                <p className="text-xs text-[var(--ink-secondary)]">
+                  Paid plan subscriptions and credit packs are paused while we finalize our payment gateway. Sign up for the Free plan to get 20 starter credits immediately.
+                </p>
+              </div>
+            </div>
+            <Link href={user ? "/" : "/signup"} className="shrink-0">
+              <Button variant="primary" size="xs" rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
+                {user ? "Use Free Plan" : "Sign Up Free (+20 Credits)"}
+              </Button>
+            </Link>
+          </div>
+        )}
+
         {errorMsg && (
           <div className="p-3 bg-[var(--semantic-error-subtle)] border border-[var(--semantic-error)] rounded-sm text-xs text-[var(--semantic-error)] flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -172,14 +212,14 @@ export default function PricingPage() {
               <div className="text-2xl font-mono font-bold text-[var(--ink-primary)]">$0</div>
               <p className="text-xs text-[var(--ink-secondary)]">In-browser Light Table testing.</p>
               <ul className="text-xs font-mono space-y-1.5 pt-2 text-[var(--ink-secondary)]">
-                <li className="flex items-center gap-1.5"><Check className="w-3.5 h-3.5 text-[#3ad389]" />5 uploads (2 pg max)</li>
+                <li className="flex items-center gap-1.5"><Check className="w-3.5 h-3.5 text-[#3ad389]" />20 free credits on signup</li>
                 <li className="flex items-center gap-1.5"><Check className="w-3.5 h-3.5 text-[#3ad389]" />JSON, CSV &amp; Markdown</li>
-                <li className="flex items-center gap-1.5"><Check className="w-3.5 h-3.5 text-[#3ad389]" />No API key required</li>
+                <li className="flex items-center gap-1.5"><Check className="w-3.5 h-3.5 text-[#3ad389]" />In-browser Light Table</li>
               </ul>
             </div>
-            <Link href="/">
+            <Link href={user ? "/" : "/signup"}>
               <Button variant="outline" size="sm" className="w-full">
-                Try Light Table
+                {user ? "Try Light Table" : "Start Free (+20 Credits)"}
               </Button>
             </Link>
           </div>
@@ -202,11 +242,17 @@ export default function PricingPage() {
                 <li className="flex items-center gap-1.5"><Check className="w-3.5 h-3.5 text-[#3ad389]" />120 req/min &amp; webhooks</li>
               </ul>
             </div>
-            <Link href={user ? "/billing" : "/signup"}>
-              <Button variant="primary" size="sm" className="w-full">
-                {user ? "Buy Credits" : "Start Building"}
+            {isMaintenance ? (
+              <Button variant="secondary" size="sm" disabled className="w-full opacity-60 cursor-not-allowed">
+                Temporarily Unavailable
               </Button>
-            </Link>
+            ) : (
+              <Link href={user ? "/billing" : "/signup"}>
+                <Button variant="primary" size="sm" className="w-full">
+                  {user ? "Buy Credits" : "Start Building"}
+                </Button>
+              </Link>
+            )}
           </div>
 
           {/* Pro Scale */}
@@ -229,11 +275,12 @@ export default function PricingPage() {
             <Button
               variant="secondary"
               size="sm"
-              loading={loadingCode === (currency === "PKR" ? "sub_pro_monthly_pkr" : "sub_pro_monthly_usd")}
+              disabled={isMaintenance}
+              loading={!isMaintenance && loadingCode === (currency === "PKR" ? "sub_pro_monthly_pkr" : "sub_pro_monthly_usd")}
               onClick={() => handleCheckout(currency === "PKR" ? "sub_pro_monthly_pkr" : "sub_pro_monthly_usd")}
-              className="w-full"
+              className={`w-full ${isMaintenance ? "opacity-60 cursor-not-allowed" : ""}`}
             >
-              Subscribe (Safepay)
+              {isMaintenance ? "Temporarily Unavailable" : "Subscribe (Safepay)"}
             </Button>
           </div>
 

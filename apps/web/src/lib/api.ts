@@ -1,5 +1,6 @@
 import { ExtractionResult } from "./types";
 import { SAMPLE_DOCUMENTS } from "./samples";
+import { getClientDeviceFingerprint } from "./guest";
 
 export const DEFAULT_API_URL = "";
 export const DEFAULT_API_KEY = "ocr_free_trial12345";
@@ -64,10 +65,12 @@ export async function uploadAndExtract(
     formData.append("file", file);
 
     onProgress?.("Normalizing & Running RapidOCR...", 50);
+    const deviceFp = getClientDeviceFingerprint();
     const apiRes = await fetch(`/api/v1/extract?format=${format}`, {
       method: "POST",
       headers: {
         "X-API-Key": apiKey || DEFAULT_API_KEY,
+        ...(deviceFp ? { "X-OpenOCR-FP": deviceFp } : {}),
       },
       body: formData,
     });
@@ -89,6 +92,8 @@ export async function uploadAndExtract(
         code?: string;
         credits_remaining?: number;
         required?: number;
+        guest_limit?: number;
+        signup_bonus_credits?: number;
         upgrade_url?: string;
       };
       err.status = apiRes.status;
@@ -98,6 +103,12 @@ export async function uploadAndExtract(
       }
       if (typeof errorObj.required === "number") {
         err.required = errorObj.required;
+      }
+      if (typeof errorObj.guest_limit === "number") {
+        err.guest_limit = errorObj.guest_limit;
+      }
+      if (typeof errorObj.signup_bonus_credits === "number") {
+        err.signup_bonus_credits = errorObj.signup_bonus_credits;
       }
       if (errorObj.upgrade_url) {
         err.upgrade_url = errorObj.upgrade_url;

@@ -52,8 +52,12 @@ export interface InvoiceData {
   }>;
 }
 
+export const BILLING_MAINTENANCE_FALLBACK =
+  process.env.NEXT_PUBLIC_BILLING_MAINTENANCE === "true";
+
 export interface BillingStatus {
   billing_enabled: boolean;
+  billing_maintenance?: boolean;
   provider: string;
   user_plan: string;
   credit_balance: number;
@@ -90,7 +94,7 @@ export const billingApi = {
     return authFetch("/v1/billing/status", { method: "GET" });
   },
 
-  async getCatalog(): Promise<{ items: CatalogItem[] }> {
+  async getCatalog(): Promise<{ items: CatalogItem[]; billing_maintenance?: boolean }> {
     return authFetch("/v1/billing/catalog", { method: "GET" });
   },
 

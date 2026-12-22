@@ -75,7 +75,9 @@ const ACTION_NAV = [
   { href: "/docs", label: "Docs" },
   { href: "/pricing", label: "Pricing" },
   { href: "/self-hosted", label: "Self-Hosted" },
-  { href: "/support", label: "Support" },
+  { href: "https://support.openocr.pro", label: "Support" },
+  { href: "/privacy", label: "Privacy" },
+  { href: "/terms", label: "Terms" },
 ];
 
 export function HomeSeoAeoSection() {

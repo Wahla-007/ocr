@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 import { authApi, AuthUser } from "@/lib/auth";
+import { billingApi, BILLING_MAINTENANCE_FALLBACK } from "@/lib/billing";
 import { apiClient } from "@/lib/api-client";
 import { Button } from "@/components/ui/Button";
 import { copyTextToClipboard } from "@/lib/clipboard";
@@ -48,6 +49,7 @@ export default function ApiPlatformPage() {
   const [keys, setKeys] = useState<ApiKeyItem[]>([]);
   const [loadingUser, setLoadingUser] = useState(true);
   const [loadingKeys, setLoadingKeys] = useState(false);
+  const [billingMaintenance, setBillingMaintenance] = useState<boolean>(BILLING_MAINTENANCE_FALLBACK);
 
   // Modals & User Flow State
   const [showAuthPrompt, setShowAuthPrompt] = useState(false);
@@ -68,6 +70,14 @@ export default function ApiPlatformPage() {
 
   // Check login and load keys
   useEffect(() => {
+    billingApi
+      .getCatalog()
+      .then((res) => {
+        if (typeof res?.billing_maintenance === "boolean") {
+          setBillingMaintenance(res.billing_maintenance || BILLING_MAINTENANCE_FALLBACK);
+        }
+      })
+      .catch(() => {});
     async function loadUserData() {
       try {
         const user = await authApi.getCurrentUser();
@@ -434,10 +444,12 @@ extractDocument();`,
                 </div>
                 <div className="space-y-1">
                   <h3 className="font-serif font-bold text-base text-zinc-900 dark:text-white">
-                    Paid Plan Required for API Keys
+                    {billingMaintenance ? "Paid Upgrades Temporarily Under Maintenance" : "Paid Plan Required for API Keys"}
                   </h3>
                   <p className="text-xs text-zinc-500 dark:text-[#a1a4a5]">
-                    Free accounts are web-only. Upgrade to Developer ($0.0010/page) or Pro to create API keys.
+                    {billingMaintenance
+                      ? "Billing and plan upgrades are paused while we finalize our payment gateway. Use the Light Table on the Free plan (20 credits on signup) in the meantime."
+                      : "Free accounts are web-only. Upgrade to Developer ($0.0010/page) or Pro to create API keys."}
                   </p>
                 </div>
 
@@ -457,9 +469,9 @@ extractDocument();`,
                 </div>
 
                 <div className="pt-2">
-                  <Link href="/pricing">
+                  <Link href={billingMaintenance ? "/" : "/pricing"}>
                     <Button variant="primary" size="md" className="rounded-[6px] px-6">
-                      View Pricing &amp; Upgrade
+                      {billingMaintenance ? "Back to Light Table Studio" : "View Pricing & Upgrade"}
                     </Button>
                   </Link>
                 </div>
@@ -696,8 +708,14 @@ extractDocument();`,
                 API Access Requires Plan Upgrade
               </h3>
               <p className="text-xs text-zinc-500 dark:text-[#a1a4a5] leading-relaxed">
-                Programmatic API keys are not available on the Free plan. Free accounts are limited to web Light Table inspection.
-                Upgrade to the <strong>Developer PAYG</strong> tier to unlock immediate API key generation and automated webhook routing.
+                {billingMaintenance
+                  ? "Programmatic API keys require a paid plan, and paid upgrades are temporarily under maintenance while we finalize our payment gateway. You can continue using the Free plan in the web Light Table studio."
+                  : (
+                    <>
+                      Programmatic API keys are not available on the Free plan. Free accounts are limited to web Light Table inspection.
+                      Upgrade to the <strong>Developer PAYG</strong> tier to unlock immediate API key generation and automated webhook routing.
+                    </>
+                  )}
               </p>
             </div>
 
@@ -715,11 +733,11 @@ extractDocument();`,
               <Button
                 variant="primary"
                 size="md"
-                onClick={() => router.push("/pricing")}
+                onClick={() => router.push(billingMaintenance ? "/" : "/pricing")}
                 className="w-full rounded-[8px] font-medium"
                 rightIcon={<ArrowRight className="w-4 h-4" />}
               >
-                View Plans &amp; Upgrade
+                {billingMaintenance ? "Use Free Plan in Studio" : "View Plans & Upgrade"}
               </Button>
 
               <button

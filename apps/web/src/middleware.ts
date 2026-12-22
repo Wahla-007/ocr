@@ -42,11 +42,30 @@ export function middleware(request: NextRequest) {
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", cspHeader);
 
-  const response = NextResponse.next({
-    request: {
-      headers: requestHeaders,
-    },
-  });
+  const reqHost = (
+    request.headers.get("x-forwarded-host") ||
+    request.headers.get("host") ||
+    ""
+  )
+    .split(":")[0]
+    .toLowerCase();
+
+  if (reqHost !== "support.openocr.pro" && path === "/support") {
+    return NextResponse.redirect(new URL("https://support.openocr.pro"), 301);
+  }
+
+  const response =
+    reqHost === "support.openocr.pro" && path === "/"
+      ? NextResponse.rewrite(new URL("/support", request.url), {
+          request: {
+            headers: requestHeaders,
+          },
+        })
+      : NextResponse.next({
+          request: {
+            headers: requestHeaders,
+          },
+        });
 
   // 4. Set security response headers
   response.headers.set("Content-Security-Policy", cspHeader);

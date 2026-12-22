@@ -60,6 +60,22 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 SESSION_IDLE_TIMEOUT = timedelta(hours=2)
 
 
+def _add_signup_credits_entry(db: AsyncSession, user_id: str, reason: str) -> None:
+    """Appends starter free credits to the usage ledger once on new account creation."""
+    starter_credits = max(0, int(getattr(settings, "SIGNUP_FREE_CREDITS", 20)))
+    if starter_credits <= 0:
+        return
+    db.add(
+        UsageLedger(
+            user_id=user_id,
+            credits=-starter_credits,
+            entry_type="signup_grant",
+            reason=reason,
+            pages=starter_credits,
+        )
+    )
+
+
 async def _build_auth_user_response(db: AsyncSession, user: User) -> AuthUserResponse:
     """Builds the canonical authenticated user payload with real DB credit balance."""
     is_admin = (
@@ -302,17 +318,8 @@ async def signup(
     )
     db.add(verify_token_entry)
 
-    # Grant 10 starter credits once upon account creation so Header, Playground, and Billing agree.
-    starter_credits = 10
-    db.add(
-        UsageLedger(
-            user_id=new_user.id,
-            credits=-starter_credits,
-            entry_type="signup_grant",
-            reason="Starter credits on signup",
-            pages=starter_credits,
-        )
-    )
+    # Grant configured starter credits (20 by default) once upon account creation.
+    _add_signup_credits_entry(db, new_user.id, "Starter credits on signup")
     await db.commit()
 
     # 8. Send Verification Email
@@ -1245,16 +1252,7 @@ async def google_oauth_callback(
         db.add(user)
         try:
             await db.flush()
-            starter_credits = 10
-            db.add(
-                UsageLedger(
-                    user_id=user.id,
-                    credits=-starter_credits,
-                    entry_type="signup_grant",
-                    reason="Starter credits on Google signup",
-                    pages=starter_credits,
-                )
-            )
+            _add_signup_credits_entry(db, user.id, "Starter credits on Google signup")
         except IntegrityError:
             await db.rollback()
             res = await db.execute(select(User).where(User.email == clean_email))

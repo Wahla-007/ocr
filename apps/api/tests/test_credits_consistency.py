@@ -36,13 +36,13 @@ async def _signup_and_verify(client: AsyncClient, email: str, password: str = "C
     data = verify_res.json()
     assert data["status"] == "success"
     assert data["user"]["email_verified"] is True
-    assert data["user"]["credit_balance"] == 10
+    assert data["user"]["credit_balance"] == 20
     return captured_tokens[0]
 
 
 @pytest.mark.asyncio
-async def test_signup_grants_10_credits_and_all_endpoints_match():
-    """New signups receive 10 starter credits visible consistently on /me, /login, /status, /ledger, and /usage."""
+async def test_signup_grants_20_credits_and_all_endpoints_match():
+    """New signups receive 20 starter credits visible consistently on /me, /login, /status, /ledger, and /usage."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         email = "credits-sync@example.com"
@@ -51,32 +51,32 @@ async def test_signup_grants_10_credits_and_all_endpoints_match():
 
         me_res = await client.get("/v1/auth/me")
         assert me_res.status_code == 200
-        assert me_res.json()["credit_balance"] == 10
+        assert me_res.json()["credit_balance"] == 20
 
         status_res = await client.get("/v1/billing/status")
         assert status_res.status_code == 200
-        assert status_res.json()["credit_balance"] == 10
+        assert status_res.json()["credit_balance"] == 20
 
         ledger_res = await client.get("/v1/billing/ledger")
         assert ledger_res.status_code == 200
         ledger_data = ledger_res.json()
-        assert ledger_data["credit_balance"] == 10
+        assert ledger_data["credit_balance"] == 20
         assert len(ledger_data["entries"]) == 1
         assert ledger_data["entries"][0]["entry_type"] == "signup_grant"
-        assert ledger_data["entries"][0]["delta"] == 10
-        assert ledger_data["entries"][0]["balance_after"] == 10
+        assert ledger_data["entries"][0]["delta"] == 20
+        assert ledger_data["entries"][0]["balance_after"] == 20
 
         usage_res = await client.get("/v1/usage")
         assert usage_res.status_code == 200
         usage_data = usage_res.json()
-        assert usage_data["credit_balance"] == 10
-        assert usage_data["credits_remaining_today"] == 10
+        assert usage_data["credit_balance"] == 20
+        assert usage_data["credits_remaining_today"] == 20
 
         # Ensure /v1/billing/status still returns real DB balance even when billing is disabled
         with patch.object(settings, "BILLING_ENABLED", False):
             disabled_status = await client.get("/v1/billing/status")
             assert disabled_status.status_code == 200
-            assert disabled_status.json()["credit_balance"] == 10
+            assert disabled_status.json()["credit_balance"] == 20
 
         # Re-login returns the exact same credit balance
         await client.post("/v1/auth/logout", headers={"X-Requested-With": "OpenOCR-Web"})
@@ -86,7 +86,7 @@ async def test_signup_grants_10_credits_and_all_endpoints_match():
             headers={"X-Requested-With": "OpenOCR-Web"},
         )
         assert login_res.status_code == 200
-        assert login_res.json()["credit_balance"] == 10
+        assert login_res.json()["credit_balance"] == 20
 
 
 @pytest.mark.asyncio
@@ -111,7 +111,7 @@ async def test_consume_credits_updates_balance_and_ledger_across_endpoints():
         )
         assert bad_secret.status_code == 403
 
-        # Valid server-to-server deduction of 3 pages -> 7 credits remaining
+        # Valid server-to-server deduction of 3 pages -> 17 credits remaining
         consume_res = await client.post(
             "/v1/billing/consume",
             json={"pages": 3, "filename": "invoice.pdf"},
@@ -123,36 +123,36 @@ async def test_consume_credits_updates_balance_and_ledger_across_endpoints():
         assert consume_res.status_code == 200
         consumed = consume_res.json()
         assert consumed["charged"] == 3
-        assert consumed["credit_balance"] == 7
+        assert consumed["credit_balance"] == 17
 
-        # Verify every endpoint agrees on 7
-        assert (await client.get("/v1/auth/me")).json()["credit_balance"] == 7
-        assert (await client.get("/v1/billing/status")).json()["credit_balance"] == 7
-        assert (await client.get("/v1/usage")).json()["credit_balance"] == 7
+        # Verify every endpoint agrees on 17
+        assert (await client.get("/v1/auth/me")).json()["credit_balance"] == 17
+        assert (await client.get("/v1/billing/status")).json()["credit_balance"] == 17
+        assert (await client.get("/v1/usage")).json()["credit_balance"] == 17
 
         ledger = (await client.get("/v1/billing/ledger")).json()
-        assert ledger["credit_balance"] == 7
+        assert ledger["credit_balance"] == 17
         assert len(ledger["entries"]) == 2
         assert ledger["entries"][0]["entry_type"] == "usage"
         assert ledger["entries"][0]["delta"] == -3
-        assert ledger["entries"][0]["balance_after"] == 7
+        assert ledger["entries"][0]["balance_after"] == 17
         assert ledger["entries"][0]["reason"] == "Document extraction (invoice.pdf)"
         assert ledger["entries"][1]["entry_type"] == "signup_grant"
-        assert ledger["entries"][1]["delta"] == 10
-        assert ledger["entries"][1]["balance_after"] == 10
+        assert ledger["entries"][1]["delta"] == 20
+        assert ledger["entries"][1]["balance_after"] == 20
 
-        # Overdraft (8 > 7) must fail with 402 and leave balance untouched at 7
+        # Overdraft (18 > 17) must fail with 402 and leave balance untouched at 17
         overdraft = await client.post(
             "/v1/billing/consume",
-            json={"pages": 8, "filename": "huge.pdf"},
+            json={"pages": 18, "filename": "huge.pdf"},
             headers={
                 "X-Requested-With": "OpenOCR-Web",
                 "X-Internal-Secret": settings.API_SECRET_KEY,
             },
         )
         assert overdraft.status_code == 402
-        assert (await client.get("/v1/auth/me")).json()["credit_balance"] == 7
-        assert (await client.get("/v1/billing/ledger")).json()["credit_balance"] == 7
+        assert (await client.get("/v1/auth/me")).json()["credit_balance"] == 17
+        assert (await client.get("/v1/billing/ledger")).json()["credit_balance"] == 17
 
 
 @pytest.mark.asyncio
@@ -176,5 +176,5 @@ async def test_duplicate_signup_does_not_double_grant_credits():
             assert dup_res.status_code == 200
 
         ledger = (await client.get("/v1/billing/ledger")).json()
-        assert ledger["credit_balance"] == 10
+        assert ledger["credit_balance"] == 20
         assert len(ledger["entries"]) == 1

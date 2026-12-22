@@ -20,12 +20,15 @@ import {
   X,
 } from "lucide-react";
 import { authApi, AuthUser } from "@/lib/auth";
+import { guestApi } from "@/lib/guest";
 import { useTheme } from "@/lib/theme";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 
 interface HeaderProps {
   creditsBalance?: number;
+  guestCredits?: number | null;
+  guestLimit?: number;
   itemsProcessed?: number;
   maxItems?: number;
   plan?: string;
@@ -33,6 +36,8 @@ interface HeaderProps {
 
 export function Header({
   creditsBalance,
+  guestCredits,
+  guestLimit = 10,
   itemsProcessed = 0,
   maxItems = 5,
   plan = "free",
@@ -42,11 +47,31 @@ export function Header({
   const { theme, toggleTheme } = useTheme();
   const isDark = theme === "dark";
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [fetchedGuestCredits, setFetchedGuestCredits] = useState<number | null>(null);
+  const [fetchedGuestLimit, setFetchedGuestLimit] = useState<number>(10);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const refreshCurrentUser = () => {
-    authApi.getCurrentUser().then(setCurrentUser).catch(() => setCurrentUser(null));
+    authApi
+      .getCurrentUser()
+      .then((user) => {
+        setCurrentUser(user);
+        if (!user && typeof guestCredits !== "number") {
+          guestApi
+            .getStatus()
+            .then((gs) => {
+              setFetchedGuestCredits(gs.credits_remaining);
+              setFetchedGuestLimit(gs.guest_limit || 10);
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => setCurrentUser(null));
   };
+
+  const effectiveGuestCredits =
+    typeof guestCredits === "number" ? guestCredits : fetchedGuestCredits;
+  const effectiveGuestLimit = guestCredits !== undefined ? guestLimit : fetchedGuestLimit;
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -85,7 +110,7 @@ export function Header({
     { href: "/docs", label: "Docs" },
     { href: "/pricing", label: "Pricing" },
     { href: "/self-hosted", label: "Self-Hosted" },
-    { href: "/support", label: "Support" },
+    { href: "https://support.openocr.pro", label: "Support" },
   ];
 
   return (
@@ -200,6 +225,32 @@ export function Header({
             </div>
           ) : (
             <div className="flex items-center gap-1.5 sm:gap-2">
+              {typeof effectiveGuestCredits === "number" && (
+                <Link
+                  href="/signup?next=/"
+                  title={
+                    effectiveGuestCredits <= 0
+                      ? "10/10 guest credits used. Sign in to unlock 20 free credits."
+                      : `${effectiveGuestCredits} of ${effectiveGuestLimit} free guest credits left. Sign up for 20 credits.`
+                  }
+                  className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border text-[11px] font-mono transition-colors ${
+                    effectiveGuestCredits <= 0
+                      ? "border-purple-400 dark:border-[#9281f7]/60 bg-purple-50 dark:bg-[#9281f7]/15 text-purple-700 dark:text-[#baa7ff] font-semibold"
+                      : "border-zinc-200 dark:border-[#292d30] bg-zinc-50 dark:bg-[#08080a] text-zinc-600 dark:text-[#a1a4a5] hover:border-purple-400 dark:hover:border-[#9281f7]"
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      effectiveGuestCredits <= 0 ? "bg-amber-400" : "bg-[#3ad389]"
+                    }`}
+                  />
+                  <span className="tabular-nums">
+                    {effectiveGuestCredits <= 0
+                      ? `0/${effectiveGuestLimit} · +20 on Sign-In`
+                      : `${effectiveGuestCredits}/${effectiveGuestLimit} Free`}
+                  </span>
+                </Link>
+              )}
               <Link href="/login">
                 <Button variant="subtle" size="xs" className="sm:h-8 sm:px-3 sm:text-xs">
                   Sign In
@@ -243,7 +294,7 @@ export function Header({
                 }`}
               >
                 <span>{link.label}</span>
-                {link.href === "/support" && (
+                {link.label === "Support" && (
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--signal-subtle)] text-[var(--signal)] border border-[var(--signal)]/30 font-bold">
                     Help Desk
                   </span>

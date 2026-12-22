@@ -277,6 +277,8 @@ export interface ExtractionResult {
     pages_billed?: number;
     cost_usd?: number;
     credits_remaining?: number;
+    guest_limit?: number;
+    signup_bonus_credits?: number;
     rate?: string;
   };
 }

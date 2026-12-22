@@ -45,6 +45,7 @@ async def get_billing_status(
     if not settings.BILLING_ENABLED:
         return BillingStatusResponse(
             billing_enabled=False,
+            billing_maintenance=settings.BILLING_MAINTENANCE,
             provider="disabled",
             user_plan=user.plan if user else "free",
             credit_balance=credit_balance,
@@ -66,6 +67,7 @@ async def get_billing_status(
 
     return BillingStatusResponse(
         billing_enabled=True,
+        billing_maintenance=settings.BILLING_MAINTENANCE,
         provider=settings.PAYMENT_PROVIDER,
         user_plan=user.plan if user else "free",
         credit_balance=credit_balance,
@@ -89,7 +91,7 @@ async def list_catalog():
         )
         for item in get_all_catalog_items()
     ]
-    return CatalogListResponse(items=items)
+    return CatalogListResponse(items=items, billing_maintenance=settings.BILLING_MAINTENANCE)
 
 
 @router.post("/checkout", response_model=CheckoutResponse)
@@ -109,6 +111,18 @@ async def create_checkout(
             detail={
                 "code": "BILLING_DISABLED",
                 "message": "Billing is disabled in this environment.",
+            },
+        )
+
+    if settings.BILLING_MAINTENANCE:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "BILLING_MAINTENANCE",
+                "message": (
+                    "Billing is temporarily under maintenance while we finalize our payment gateway. "
+                    "You can continue using the Free plan with your available credits."
+                ),
             },
         )
 
@@ -435,11 +449,15 @@ async def consume_credits(
     await db.execute(select(User).where(User.id == user.id).with_for_update())
     current_balance = await get_user_credit_balance(db, user.id)
     if current_balance < payload.pages:
+        short_by = max(1, payload.pages - current_balance)
+        page_word = "1 page" if payload.pages == 1 else f"{payload.pages} pages"
+        cred_word = "1 credit" if current_balance == 1 else f"{current_balance} credits"
+        short_word = "1 credit short" if short_by == 1 else f"{short_by} credits short"
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail={
                 "code": "INSUFFICIENT_CREDITS",
-                "message": f"Insufficient credits: {current_balance} available, {payload.pages} required.",
+                "message": f"This document is {page_word} (1 credit = 1 page). You have {cred_word} left, so you're {short_word}.",
                 "credit_balance": current_balance,
                 "required": payload.pages,
             },

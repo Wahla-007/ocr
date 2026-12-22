@@ -72,13 +72,26 @@ async def prepare_database():
     worker.tasks.WorkerSessionLocal = TestSessionLocal
     worker_db.WorkerSessionLocal.configure(bind=test_engine)
 
-    # Prevent tests from accidentally dispatching live SMTP emails to placeholder domains
+    # Prevent tests from accidentally dispatching live SMTP emails or hitting maintenance lockouts from .env
+    from app.billing.guest_quota import reset_guest_quota_memory_store
+
+    reset_guest_quota_memory_store()
     orig_smtp_host = settings.SMTP_HOST
+    orig_billing_maintenance = settings.BILLING_MAINTENANCE
+    orig_signup_credits = settings.SIGNUP_FREE_CREDITS
+    orig_guest_credits = settings.GUEST_FREE_CREDITS
     settings.SMTP_HOST = ""
+    settings.BILLING_MAINTENANCE = False
+    settings.SIGNUP_FREE_CREDITS = 20
+    settings.GUEST_FREE_CREDITS = 10
 
     yield
 
+    reset_guest_quota_memory_store()
     settings.SMTP_HOST = orig_smtp_host
+    settings.BILLING_MAINTENANCE = orig_billing_maintenance
+    settings.SIGNUP_FREE_CREDITS = orig_signup_credits
+    settings.GUEST_FREE_CREDITS = orig_guest_credits
     if orig_worker_session:
         worker.tasks.WorkerSessionLocal = orig_worker_session
     app.dependency_overrides.clear()

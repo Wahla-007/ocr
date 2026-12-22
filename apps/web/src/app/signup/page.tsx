@@ -92,7 +92,7 @@ export default function SignupPage() {
             Create your account
           </h1>
           <p className="text-xs text-zinc-500 dark:text-[#a1a4a5] max-w-xs mx-auto">
-            Establish your document intelligence workspace and developer API keys.
+            Establish your document intelligence workspace with 20 free credits on signup.
           </p>
         </div>
 
@@ -239,7 +239,15 @@ export default function SignupPage() {
               {/* Data & Privacy Statement */}
               <div className="pt-3 border-t border-zinc-200 dark:border-[#292d30] space-y-2 text-center">
                 <p className="text-[11px] text-zinc-400 dark:text-[#6e727a] leading-relaxed">
-                  By registering, you agree to our fair usage terms. OpenOCR stores zero raw document bytes in server logs.
+                  By registering, you agree to our{" "}
+                  <Link href="/terms" className="underline hover:text-zinc-600 dark:hover:text-zinc-300">
+                    Terms of Service
+                  </Link>{" "}
+                  and{" "}
+                  <Link href="/privacy" className="underline hover:text-zinc-600 dark:hover:text-zinc-300">
+                    Privacy Policy
+                  </Link>
+                  .
                 </p>
                 <p className="text-xs text-zinc-600 dark:text-zinc-400">
                   Already have an account?{" "}

@@ -229,3 +229,36 @@ async def test_billing_disabled_environment_toggle():
 
         finally:
             settings.BILLING_ENABLED = original_val
+
+
+@pytest.mark.asyncio
+async def test_billing_maintenance_blocks_checkout_preserves_free_credits():
+    """Verifies maintenance mode blocks purchases (503) while keeping Free plan credits active."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        user, token = await create_user_with_session("maint@example.com")
+        client.cookies.set("openocr_session", token)
+
+        original_val = settings.BILLING_MAINTENANCE
+        try:
+            settings.BILLING_MAINTENANCE = True
+
+            status_resp = await client.get("/v1/billing/status")
+            assert status_resp.status_code == 200
+            assert status_resp.json()["billing_enabled"] is True
+            assert status_resp.json()["billing_maintenance"] is True
+            assert status_resp.json()["user_plan"] == "free"
+
+            catalog_resp = await client.get("/v1/billing/catalog")
+            assert catalog_resp.status_code == 200
+            assert catalog_resp.json()["billing_maintenance"] is True
+
+            chk_resp = await client.post(
+                "/v1/billing/checkout",
+                json={"plan_code": "pack_starter_usd", "idempotency_key": "idemp_maint_mode"},
+                headers={"X-Requested-With": "OpenOCR-Web"},
+            )
+            assert chk_resp.status_code == 503
+            assert chk_resp.json()["error"]["code"] == "BILLING_MAINTENANCE"
+        finally:
+            settings.BILLING_MAINTENANCE = original_val

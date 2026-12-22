@@ -27,7 +27,7 @@ OpenOCR (https://openocr.pro) is a research-grade, zero-template AI OCR and stru
    - Fields: `full_name`, `document_number`, `licence_number`, `date_of_birth`, `issue_date`, `expiry_date`, `issuing_country`, `address`, `licence_class`.
 
 ## Pricing & Settlements (USD & PKR via Safepay)
-- **Free Trial:** $0 — in-browser Light Table inspection (10 starter credits on verified signup).
+- **Free Trial:** $0 — in-browser Light Table inspection (20 starter credits on verified signup).
 - **Starter Credit Pack:** $10.00 USD / Rs 2,800 PKR — 3,000 extraction credits (non-expiring).
 - **Growth Credit Pack:** $25.00 USD / Rs 7,000 PKR — 10,000 credits ($0.0025/page).
 - **Scale Credit Pack:** $100.00 USD / Rs 28,000 PKR — 50,000 credits ($0.0020/page).

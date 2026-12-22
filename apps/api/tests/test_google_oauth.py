@@ -74,13 +74,13 @@ async def test_google_oauth_new_user_signup_and_session(monkeypatch):
         assert captured["code"] == "auth_code_123"
         assert captured["redirect_uri"] == "https://openocr.pro/v1/auth/google/callback"
 
-        # Session cookie must already be active and user credited 10 starter credits
+        # Session cookie must already be active and user credited 20 starter credits
         me = await client.get("/v1/auth/me")
         assert me.status_code == 200
         me_data = me.json()
         assert me_data["email"] == "google.user@example.com"
         assert me_data["email_verified"] is True
-        assert me_data["credit_balance"] == 10
+        assert me_data["credit_balance"] == 20
 
 
 @pytest.mark.asyncio
