@@ -407,15 +407,27 @@ export function HomeSeoAeoSection() {
           aria-label="Platform links"
           className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2"
         >
-          {ACTION_NAV.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="hover:text-zinc-900 dark:hover:text-white transition-colors"
-            >
-              {item.label}
-            </Link>
-          ))}
+          {ACTION_NAV.map((item) =>
+            item.href.startsWith("http") ? (
+              <a
+                key={item.href}
+                href={item.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-zinc-900 dark:hover:text-white transition-colors"
+              >
+                {item.label}
+              </a>
+            ) : (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="hover:text-zinc-900 dark:hover:text-white transition-colors"
+              >
+                {item.label}
+              </Link>
+            )
+          )}
           <a
             href="/llms.txt"
             className="hover:text-zinc-900 dark:hover:text-white transition-colors"

@@ -141,16 +141,26 @@ export function Header({
           <nav className="hidden lg:flex items-center gap-1">
             {navLinks.map((link) => {
               const active = pathname === link.href;
+              const cls = `px-2.5 py-1.5 rounded-[6px] text-xs font-mono tracking-tight transition-colors whitespace-nowrap ${
+                active
+                  ? "text-purple-600 dark:text-[#9281f7] font-semibold bg-purple-50 dark:bg-[#9281f7]/10 border border-purple-200 dark:border-[#9281f7]/30"
+                  : "text-zinc-600 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-[#0b0e14] border border-transparent"
+              }`;
+              if (link.href.startsWith("http")) {
+                return (
+                  <a
+                    key={link.href}
+                    href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={cls}
+                  >
+                    {link.label}
+                  </a>
+                );
+              }
               return (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className={`px-2.5 py-1.5 rounded-[6px] text-xs font-mono tracking-tight transition-colors whitespace-nowrap ${
-                    active
-                      ? "text-purple-600 dark:text-[#9281f7] font-semibold bg-purple-50 dark:bg-[#9281f7]/10 border border-purple-200 dark:border-[#9281f7]/30"
-                      : "text-zinc-600 dark:text-[#a1a4a5] hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-[#0b0e14] border border-transparent"
-                  }`}
-                >
+                <Link key={link.href} href={link.href} className={cls}>
                   {link.label}
                 </Link>
               );
@@ -282,16 +292,36 @@ export function Header({
         <div className="lg:hidden border-t border-[var(--line-hairline)] mt-2.5 pt-3 pb-2 space-y-1 bg-[var(--surface-base)] animate-in fade-in slide-in-from-top-2 duration-150">
           {navLinks.map((link) => {
             const active = pathname === link.href;
+            const cls = `flex items-center justify-between px-3 py-2 rounded-sm text-xs font-mono transition-colors ${
+              active
+                ? "text-[var(--signal)] font-bold bg-[var(--signal-subtle)] border-l-2 border-l-[var(--signal)]"
+                : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]"
+            }`;
+            if (link.href.startsWith("http")) {
+              return (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={cls}
+                >
+                  <span>{link.label}</span>
+                  {link.label === "Support" && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--signal-subtle)] text-[var(--signal)] border border-[var(--signal)]/30 font-bold">
+                      Help Desk
+                    </span>
+                  )}
+                </a>
+              );
+            }
             return (
               <Link
                 key={link.href}
                 href={link.href}
                 onClick={() => setMobileMenuOpen(false)}
-                className={`flex items-center justify-between px-3 py-2 rounded-sm text-xs font-mono transition-colors ${
-                  active
-                    ? "text-[var(--signal)] font-bold bg-[var(--signal-subtle)] border-l-2 border-l-[var(--signal)]"
-                    : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]"
-                }`}
+                className={cls}
               >
                 <span>{link.label}</span>
                 {link.label === "Support" && (

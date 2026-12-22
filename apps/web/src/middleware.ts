@@ -54,6 +54,29 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL("https://support.openocr.pro"), 301);
   }
 
+  if (reqHost === "support.openocr.pro") {
+    const isSupportAsset =
+      path.startsWith("/_next") ||
+      path.startsWith("/api/") ||
+      path.startsWith("/v1/") ||
+      path === "/icon" ||
+      path === "/apple-icon" ||
+      path === "/opengraph-image" ||
+      path === "/manifest.webmanifest" ||
+      path === "/favicon.ico" ||
+      path === "/robots.txt" ||
+      path === "/sitemap.xml";
+
+    if (path === "/support") {
+      return NextResponse.redirect(new URL("https://support.openocr.pro/"), 301);
+    }
+
+    if (path !== "/" && !isSupportAsset) {
+      const target = new URL(`https://openocr.pro${path}${request.nextUrl.search}`);
+      return NextResponse.redirect(target, 301);
+    }
+  }
+
   const response =
     reqHost === "support.openocr.pro" && path === "/"
       ? NextResponse.rewrite(new URL("/support", request.url), {

@@ -118,7 +118,12 @@ export default function PrivacyPolicyPage() {
                 abdulrehmanwahla845@gmail.com
               </a>{" "}
               or submitting a request through our{" "}
-              <a href="https://support.openocr.pro" className="underline text-[var(--ink-primary)]">
+              <a
+                href="https://support.openocr.pro"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline text-[var(--ink-primary)]"
+              >
                 Support Center
               </a>
               .

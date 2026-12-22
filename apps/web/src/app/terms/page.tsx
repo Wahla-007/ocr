@@ -124,7 +124,12 @@ export default function TermsOfServicePage() {
                 abdulrehmanwahla845@gmail.com
               </a>{" "}
               or submitted via{" "}
-              <a href="https://support.openocr.pro" className="underline text-[var(--ink-primary)]">
+              <a
+                href="https://support.openocr.pro"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline text-[var(--ink-primary)]"
+              >
                 Support
               </a>
               .

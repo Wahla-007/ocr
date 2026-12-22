@@ -310,7 +310,7 @@ export default function AdminSupportDashboardPage() {
           </div>
 
           <div className="flex items-center gap-3">
-            <a href="https://support.openocr.pro">
+            <a href="https://support.openocr.pro" target="_blank" rel="noopener noreferrer">
               <Button variant="outline" size="sm">
                 Customer View (support.openocr.pro)
               </Button>

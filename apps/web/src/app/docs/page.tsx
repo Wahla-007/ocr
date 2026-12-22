@@ -961,6 +961,8 @@ volumes:
           <div className="mt-8 pt-4 border-t border-zinc-200 dark:border-[#292d30] space-y-2">
             <a
               href="https://support.openocr.pro"
+              target="_blank"
+              rel="noopener noreferrer"
               className="text-[11px] text-zinc-500 hover:text-purple-600 dark:hover:text-[#9281f7] flex items-center justify-between"
             >
               <span>Submit Issue / Ticket</span>
