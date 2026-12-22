@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { Header } from "@/components/Header";
+import { SITE_URL } from "@/lib/seo";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import {
@@ -113,22 +114,35 @@ export default function SupportPortalPage() {
     }
   };
 
+  const breadcrumbJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
+      { "@type": "ListItem", position: 2, name: "Support", item: `${SITE_URL}/support` },
+    ],
+  };
+
   return (
     <div className="min-h-screen bg-[var(--surface-base)] text-[var(--ink-primary)] transition-colors antialiased">
       <Header />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+      />
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-8 py-10 sm:py-16 space-y-10">
+      <main className="max-w-5xl mx-auto px-4 sm:px-8 py-8 sm:py-12 space-y-8">
         {/* Minimal Hero Header */}
-        <div className="space-y-3 max-w-2xl">
+        <div className="space-y-2 max-w-2xl">
           <div className="inline-flex items-center gap-2 text-xs font-mono text-[var(--signal)] tracking-wide">
             <LifeBuoy className="w-3.5 h-3.5" />
-            <span>Support &amp; Issue Resolution</span>
+            <span>Engineering Support</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-serif font-bold text-[var(--ink-primary)] tracking-tight">
-            How can our engineers help?
+          <h1 className="text-2xl sm:text-3xl font-serif font-bold text-[var(--ink-primary)] tracking-tight">
+            How can we help?
           </h1>
-          <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
-            Direct assistance from core OCR pipeline engineers. Tickets are prioritized by customer entitlement tier with SLA commitments.
+          <p data-aeo-answer="true" className="text-xs sm:text-sm text-[var(--ink-secondary)]">
+            Priority support from OpenOCR engineers for API integration, billing, and self-hosted deployments.
           </p>
         </div>
 
@@ -377,65 +391,47 @@ export default function SupportPortalPage() {
             </div>
 
             {/* Right: Clean Knowledge Suggestions */}
-            <div className="lg:col-span-4 space-y-6 pt-1">
-              <div className="space-y-3">
+            <div className="lg:col-span-4 space-y-5 pt-1">
+              <div className="space-y-2">
                 <span className="text-xs font-mono uppercase tracking-wider text-[var(--ink-muted)] block">
-                  Quick Solutions
+                  Quick Links
                 </span>
-                <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
-                  Most extraction inquiries can be resolved directly through verified documentation:
-                </p>
 
-                <div className="space-y-2 pt-1">
+                <div className="space-y-1.5">
                   <Link
                     href="/docs#uploads"
-                    className="group block p-3 rounded-lg hover:bg-[var(--surface-subtle)] transition-colors"
+                    className="group flex items-center justify-between p-2.5 rounded-lg border border-[var(--line-hairline)] hover:border-[var(--signal)] text-xs font-medium text-[var(--ink-primary)] transition-colors"
                   >
-                    <div className="flex items-center justify-between text-xs font-medium text-[var(--ink-primary)] group-hover:text-[var(--signal)]">
-                      <span>Large File Uploads (&gt;10MB)</span>
-                      <ArrowRight className="w-3 h-3 text-[var(--ink-muted)] group-hover:translate-x-0.5 transition-transform" />
-                    </div>
-                    <span className="text-[11px] text-[var(--ink-muted)] block mt-0.5">
-                      Direct S3 upload signing to bypass gateway limits.
-                    </span>
+                    <span>Large File Uploads (&gt;10MB)</span>
+                    <ArrowRight className="w-3 h-3 text-[var(--ink-muted)] group-hover:text-[var(--signal)]" />
                   </Link>
 
                   <Link
                     href="/docs#webhooks"
-                    className="group block p-3 rounded-lg hover:bg-[var(--surface-subtle)] transition-colors"
+                    className="group flex items-center justify-between p-2.5 rounded-lg border border-[var(--line-hairline)] hover:border-[var(--signal)] text-xs font-medium text-[var(--ink-primary)] transition-colors"
                   >
-                    <div className="flex items-center justify-between text-xs font-medium text-[var(--ink-primary)] group-hover:text-[var(--signal)]">
-                      <span>Webhook HMAC Signatures</span>
-                      <ArrowRight className="w-3 h-3 text-[var(--ink-muted)] group-hover:translate-x-0.5 transition-transform" />
-                    </div>
-                    <span className="text-[11px] text-[var(--ink-muted)] block mt-0.5">
-                      Constant-time verification snippets in Python &amp; Go.
-                    </span>
+                    <span>Webhook HMAC Verification</span>
+                    <ArrowRight className="w-3 h-3 text-[var(--ink-muted)] group-hover:text-[var(--signal)]" />
                   </Link>
 
                   <Link
                     href="/docs#ratelimits"
-                    className="group block p-3 rounded-lg hover:bg-[var(--surface-subtle)] transition-colors"
+                    className="group flex items-center justify-between p-2.5 rounded-lg border border-[var(--line-hairline)] hover:border-[var(--signal)] text-xs font-medium text-[var(--ink-primary)] transition-colors"
                   >
-                    <div className="flex items-center justify-between text-xs font-medium text-[var(--ink-primary)] group-hover:text-[var(--signal)]">
-                      <span>Rate Limits &amp; 429 Codes</span>
-                      <ArrowRight className="w-3 h-3 text-[var(--ink-muted)] group-hover:translate-x-0.5 transition-transform" />
-                    </div>
-                    <span className="text-[11px] text-[var(--ink-muted)] block mt-0.5">
-                      Understanding Retry-After and sliding window quotas.
-                    </span>
+                    <span>Rate Limits &amp; 429 Retries</span>
+                    <ArrowRight className="w-3 h-3 text-[var(--ink-muted)] group-hover:text-[var(--signal)]" />
                   </Link>
                 </div>
               </div>
 
               {/* Instant Assistant Link */}
-              <div className="p-4 rounded-xl bg-[var(--surface-subtle)]/50 space-y-2">
+              <div className="p-4 rounded-xl border border-[var(--line-hairline)] bg-[var(--surface-subtle)]/50 space-y-1.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-primary)]">
                   <Bot className="w-4 h-4 text-[var(--signal)]" />
-                  <span>Prefer an instant answer?</span>
+                  <span>Instant AI Assistant</span>
                 </div>
-                <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
-                  The OpenOCR Assistant answers technical questions 24/7 directly from our knowledge base.
+                <p className="text-xs text-[var(--ink-secondary)]">
+                  24/7 technical Q&amp;A from verified OpenOCR docs.
                 </p>
                 <button
                   type="button"
@@ -444,21 +440,21 @@ export default function SupportPortalPage() {
                       window.dispatchEvent(new CustomEvent("open-openocr-chat"));
                     }
                   }}
-                  className="text-xs font-mono font-semibold text-[var(--signal)] hover:underline inline-flex items-center gap-1 cursor-pointer pt-1"
+                  className="text-xs font-mono font-semibold text-[var(--signal)] hover:underline inline-flex items-center gap-1 cursor-pointer pt-0.5"
                 >
-                  <span>Launch Assistant Chat</span>
+                  <span>Open Assistant</span>
                   <ArrowRight className="w-3 h-3" />
                 </button>
               </div>
 
-              {/* Privacy & Third-Party AI Gateway Processing Policy */}
-              <div className="p-3.5 rounded-xl border border-[var(--line-hairline)] bg-[var(--surface-sunken)]/40 space-y-1.5 text-xs">
+              {/* Privacy & Processing Summary */}
+              <div className="p-3.5 rounded-xl border border-[var(--line-hairline)] bg-[var(--surface-sunken)]/40 space-y-1 text-xs">
                 <div className="flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
                   <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span>AI Privacy &amp; Vision Processing</span>
+                  <span>Zero-Retention AI Processing</span>
                 </div>
-                <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
-                  By default, documents are processed using encrypted, zero-retention requests through our third-party AI gateway (OmniRoute). For air-gapped deployments, configure local Ollama vision models, or disable third-party processing in Settings.
+                <p className="text-[11px] text-[var(--ink-muted)]">
+                  Encrypted OmniRoute processing by default, or 100% offline via Ollama in Self-Hosted mode.
                 </p>
               </div>
             </div>

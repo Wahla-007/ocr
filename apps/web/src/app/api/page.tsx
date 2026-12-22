@@ -8,6 +8,7 @@ import { authApi, AuthUser } from "@/lib/auth";
 import { apiClient } from "@/lib/api-client";
 import { Button } from "@/components/ui/Button";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { SITE_URL } from "@/lib/seo";
 import { Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
 import {
@@ -195,14 +196,14 @@ export default function ApiPlatformPage() {
 
   // Code snippets for developers
   const codeSnippets = {
-    curl: `curl -X POST https://api.openocr.io/v1/extract \\
+    curl: `curl -X POST https://openocr.pro/v1/extract \\
   -H "Authorization: Bearer ocr_live_your_api_key_here" \\
   -H "Accept: application/json" \\
   -F "file=@invoice_sample.pdf" \\
   -F "output_format=json"`,
     python: `import requests
 
-url = "https://api.openocr.io/v1/extract"
+url = "https://openocr.pro/v1/extract"
 headers = {
     "Authorization": "Bearer ocr_live_your_api_key_here",
     "Accept": "application/json"
@@ -224,7 +225,7 @@ async function extractDocument() {
   formData.append("file", fileBlob, "invoice_sample.pdf");
   formData.append("output_format", "json");
 
-  const response = await fetch("https://api.openocr.io/v1/extract", {
+  const response = await fetch("https://openocr.pro/v1/extract", {
     method: "POST",
     headers: {
       "Authorization": "Bearer ocr_live_your_api_key_here",
@@ -240,45 +241,57 @@ async function extractDocument() {
 extractDocument();`,
   };
 
-  return (
-    <div className="min-h-screen flex flex-col bg-zinc-50 dark:bg-[#000000] text-zinc-900 dark:text-white transition-colors">
-      <Header />
+  const breadcrumbJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
+      { "@type": "ListItem", position: 2, name: "API", item: `${SITE_URL}/api` },
+    ],
+  };
 
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-10">
+  return (
+    <div className="min-h-screen flex flex-col bg-zinc-50 dark:bg-[#000000] text-zinc-900 dark:text-white transition-colors relative overflow-x-hidden">
+      <Header />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+      />
+
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-8 min-w-0">
         {/* Ambient Violet Glow */}
-        <div className="absolute top-12 left-1/2 -translate-x-1/2 w-[800px] h-[300px] bg-purple-500/10 dark:bg-[#9281f7]/10 blur-[140px] pointer-events-none rounded-full" />
+        <div className="absolute top-12 left-1/2 -translate-x-1/2 w-full max-w-[800px] h-[300px] bg-purple-500/10 dark:bg-[#9281f7]/10 blur-[140px] pointer-events-none rounded-full" />
 
         {/* Hero Header */}
-        <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-zinc-200 dark:border-[#292d30] pb-8">
-          <div className="space-y-3 max-w-3xl">
+        <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-zinc-200 dark:border-[#292d30] pb-6">
+          <div className="space-y-2 max-w-2xl">
             <div className="flex items-center gap-2">
               <span className="font-mono text-xs uppercase text-purple-600 dark:text-[#9281f7] font-semibold tracking-wider flex items-center gap-1.5">
                 <Terminal className="w-3.5 h-3.5" />
-                OpenOCR REST API Platform
+                OpenOCR REST API
               </span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-[4px] bg-purple-50 dark:bg-[#9281f7]/10 text-purple-600 dark:text-[#9281f7] border border-purple-200 dark:border-[#9281f7]/30">
                 v1.2 Live
               </span>
             </div>
 
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-serif font-bold tracking-tight text-zinc-900 dark:text-white">
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold tracking-tight text-zinc-900 dark:text-white">
               Programmatic Document Extraction
             </h1>
 
-            <p className="text-sm sm:text-base text-zinc-600 dark:text-[#a1a4a5] leading-relaxed">
-              Integrate research-grade pure CPU document extraction into your pipelines, agents, and backends.
-              Process commercial invoices, retail receipts, ID credentials, and financial tables with zero template training.
+            <p data-aeo-answer="true" className="text-xs sm:text-sm text-zinc-600 dark:text-[#a1a4a5]">
+              POST PDFs or images to /v1/extract with Bearer auth to receive validated JSON, CSV, and Markdown with zero templates.
             </p>
           </div>
 
           {/* Quick Action Button */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
             <Button
               variant="primary"
               size="md"
               leftIcon={<Key className="w-4 h-4" />}
               onClick={handleGetApiKey}
-              className="px-5 py-2.5 rounded-[8px] font-medium shadow-sm hover:shadow-purple-500/20"
+              className="px-4 py-2 rounded-[8px] font-medium shadow-sm hover:shadow-purple-500/20"
             >
               Get API Key
             </Button>
@@ -287,9 +300,9 @@ extractDocument();`,
                 variant="outline"
                 size="md"
                 leftIcon={<Code2 className="w-4 h-4" />}
-                className="px-4 py-2.5 rounded-[8px] border-zinc-200 dark:border-[#292d30]"
+                className="px-4 py-2 rounded-[8px] border-zinc-200 dark:border-[#292d30]"
               >
-                Swagger UI
+                API Docs
               </Button>
             </Link>
           </div>
@@ -325,15 +338,11 @@ extractDocument();`,
               </div>
 
               <p className="text-xs text-zinc-500 dark:text-[#a1a4a5]">
-                {currentUser ? (
-                  hasApiAccess(currentUser) ? (
-                    "Your pricing tier includes full programmatic API access with dedicated concurrency and rate limits."
-                  ) : (
-                    "Your current Free tier is limited to web Light Table inspection. Upgrade to Developer or Pro tier to create API keys."
-                  )
-                ) : (
-                  "Sign in to your account to generate, inspect, and rotate private API credentials."
-                )}
+                {currentUser
+                  ? hasApiAccess(currentUser)
+                    ? "API access active with dedicated concurrency."
+                    : "Free plan is web-only — upgrade to Developer or Pro for API keys."
+                  : "Sign in to create and rotate API keys."}
               </p>
             </div>
           </div>
@@ -369,11 +378,11 @@ extractDocument();`,
         <section className="relative z-10 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h2 className="text-xl font-serif font-bold text-zinc-900 dark:text-white">
-                API Keys &amp; Credentials
+              <h2 className="text-lg font-serif font-bold text-zinc-900 dark:text-white">
+                API Keys
               </h2>
               <p className="text-xs text-zinc-500 dark:text-[#a1a4a5]">
-                Bearer tokens for authenticating machine-to-machine requests to the OpenOCR extraction engine.
+                Bearer tokens for machine-to-machine /v1/extract calls.
               </p>
             </div>
 
@@ -392,16 +401,16 @@ extractDocument();`,
           <div className="border border-zinc-200 dark:border-[#292d30] rounded-xl bg-white dark:bg-[#0a0a0c] overflow-hidden">
             {!currentUser ? (
               /* Unauthenticated State */
-              <div className="p-8 sm:p-12 text-center space-y-4 max-w-md mx-auto">
-                <div className="w-12 h-12 rounded-full bg-purple-50 dark:bg-[#9281f7]/10 border border-purple-200 dark:border-[#9281f7]/30 flex items-center justify-center mx-auto text-purple-600 dark:text-[#9281f7]">
-                  <Lock className="w-6 h-6" />
+              <div className="p-8 text-center space-y-3 max-w-md mx-auto">
+                <div className="w-10 h-10 rounded-full bg-purple-50 dark:bg-[#9281f7]/10 border border-purple-200 dark:border-[#9281f7]/30 flex items-center justify-center mx-auto text-purple-600 dark:text-[#9281f7]">
+                  <Lock className="w-5 h-5" />
                 </div>
                 <div className="space-y-1">
-                  <h3 className="font-serif font-bold text-lg text-zinc-900 dark:text-white">
-                    Sign in to access API keys
+                  <h3 className="font-serif font-bold text-base text-zinc-900 dark:text-white">
+                    Sign in to manage API keys
                   </h3>
                   <p className="text-xs text-zinc-500 dark:text-[#a1a4a5]">
-                    API credentials are encrypted and scoped to your organization workspace. Please sign in or register to manage your keys.
+                    Credentials are encrypted and scoped to your workspace.
                   </p>
                 </div>
                 <div className="flex items-center justify-center gap-3 pt-2">
@@ -419,17 +428,16 @@ extractDocument();`,
               </div>
             ) : !hasApiAccess(currentUser) ? (
               /* Tier Mismatch State */
-              <div className="p-8 sm:p-12 text-center space-y-4 max-w-lg mx-auto">
-                <div className="w-12 h-12 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/40 flex items-center justify-center mx-auto text-amber-600 dark:text-amber-400">
-                  <AlertCircle className="w-6 h-6" />
+              <div className="p-8 text-center space-y-3 max-w-lg mx-auto">
+                <div className="w-10 h-10 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/40 flex items-center justify-center mx-auto text-amber-600 dark:text-amber-400">
+                  <AlertCircle className="w-5 h-5" />
                 </div>
                 <div className="space-y-1">
-                  <h3 className="font-serif font-bold text-lg text-zinc-900 dark:text-white">
-                    API Access Requires Paid Subscription
+                  <h3 className="font-serif font-bold text-base text-zinc-900 dark:text-white">
+                    Paid Plan Required for API Keys
                   </h3>
-                  <p className="text-xs text-zinc-500 dark:text-[#a1a4a5] leading-relaxed">
-                    Your current plan is <strong>Free</strong>, which includes web Light Table inspection only.
-                    Programmatic API keys require an active Developer PAYG ($0.0010/page) or Pro plan.
+                  <p className="text-xs text-zinc-500 dark:text-[#a1a4a5]">
+                    Free accounts are web-only. Upgrade to Developer ($0.0010/page) or Pro to create API keys.
                   </p>
                 </div>
 
@@ -587,11 +595,11 @@ extractDocument();`,
             <div className="w-8 h-8 rounded-lg bg-purple-50 dark:bg-[#9281f7]/10 flex items-center justify-center text-purple-600 dark:text-[#9281f7]">
               <Zap className="w-4 h-4" />
             </div>
-            <h3 className="font-serif font-bold text-base text-zinc-900 dark:text-white">
-              Sub-Second Pure CPU Latency
+            <h3 className="font-serif font-bold text-sm text-zinc-900 dark:text-white">
+              Sub-Second Pure CPU Turnaround
             </h3>
-            <p className="text-xs text-zinc-500 dark:text-[#a1a4a5] leading-relaxed">
-              Optimized OCR pipeline runs on pure CPU architectures with deterministic sub-second turnaround and zero GPU memory cold-starts.
+            <p className="text-xs text-zinc-500 dark:text-[#a1a4a5]">
+              Fast layout analysis and extraction without GPU cold starts.
             </p>
           </div>
 
@@ -599,11 +607,11 @@ extractDocument();`,
             <div className="w-8 h-8 rounded-lg bg-purple-50 dark:bg-[#9281f7]/10 flex items-center justify-center text-purple-600 dark:text-[#9281f7]">
               <Layers className="w-4 h-4" />
             </div>
-            <h3 className="font-serif font-bold text-base text-zinc-900 dark:text-white">
-              Multi-Format Normalization
+            <h3 className="font-serif font-bold text-sm text-zinc-900 dark:text-white">
+              Unified Multi-Format Outputs
             </h3>
-            <p className="text-xs text-zinc-500 dark:text-[#a1a4a5] leading-relaxed">
-              Unified schema outputs typed key-value pairs, nested markdown tables, bounding box coordinates, and raw token streams.
+            <p className="text-xs text-zinc-500 dark:text-[#a1a4a5]">
+              Returns typed JSON fields, Markdown tables, CSV, and bounding boxes.
             </p>
           </div>
 
@@ -611,11 +619,11 @@ extractDocument();`,
             <div className="w-8 h-8 rounded-lg bg-purple-50 dark:bg-[#9281f7]/10 flex items-center justify-center text-purple-600 dark:text-[#9281f7]">
               <Shield className="w-4 h-4" />
             </div>
-            <h3 className="font-serif font-bold text-base text-zinc-900 dark:text-white">
-              NIST SP 800-63B Compliant
+            <h3 className="font-serif font-bold text-sm text-zinc-900 dark:text-white">
+              Hashed Secret Storage
             </h3>
-            <p className="text-xs text-zinc-500 dark:text-[#a1a4a5] leading-relaxed">
-              API secrets are hashed with SHA-256 / Argon2id at rest. Rate-limiting headers and per-request UUIDs prevent brute-force abuse.
+            <p className="text-xs text-zinc-500 dark:text-[#a1a4a5]">
+              Argon2id/SHA-256 key hashing with per-request trace IDs and rate limits.
             </p>
           </div>
         </section>

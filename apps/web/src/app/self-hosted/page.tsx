@@ -1,27 +1,45 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
 import { Header } from "@/components/Header";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { CodeBlock } from "@/components/ui/CodeBlock";
 import { Input } from "@/components/ui/Input";
+import { SITE_URL } from "@/lib/seo";
 import {
   Server,
-  ShieldCheck,
   Cpu,
   Database,
   Lock,
   HardDrive,
-  Copy,
   Check,
   ArrowRight,
-  Sliders,
-  AlertTriangle,
-  Mail,
-  Network,
+  ChevronDown,
 } from "lucide-react";
+
+const SELF_HOSTED_FAQS = [
+  {
+    q: "Does self-hosted OpenOCR require outbound internet access?",
+    a: "No. Running with local Ollama or vLLM models keeps FastAPI, workers, PostgreSQL, Redis, and S3 storage completely inside your private VPC or offline enclave.",
+  },
+  {
+    q: "What hardware is required to run OpenOCR without GPUs?",
+    a: "Pure CPU layout analysis and OCR runs from 4 vCPU and 8 GB RAM (up to 50 pages/min), scaling horizontally on Kubernetes up to 1,000+ pages/min.",
+  },
+  {
+    q: "Which vision models can run locally inside the air-gapped stack?",
+    a: "Docker Compose pre-wires Ollama (qwen2.5vl) and supports any OpenAI-compatible local vLLM endpoint with billing disabled.",
+  },
+];
+
+const STACK_COMPONENTS = [
+  { name: "FastAPI Gateway", spec: "1 vCPU • 512 MB", role: "Magic-byte checks & auth", icon: Server },
+  { name: "Docling / OCR Worker", spec: "2 vCPU • 2 GB", role: "Read-only layout & bboxes", icon: Cpu },
+  { name: "Ollama / vLLM", spec: "CPU or GPU", role: "Local multimodal inference", icon: Cpu },
+  { name: "PostgreSQL 16 + MinIO", spec: "Encrypted S3", role: "Ledgers & artifacts", icon: HardDrive },
+  { name: "Redis 7 Streams", spec: "In-VPC Queue", role: "Async multi-page jobs", icon: Database },
+];
 
 export default function SelfHostedSolutionPage() {
   const [activeTab, setActiveTab] = useState<"compose" | "helm">("compose");
@@ -32,7 +50,6 @@ export default function SelfHostedSolutionPage() {
 
   const DOCKER_COMPOSE_SNIPPET = `version: "3.8"
 
-# OpenOCR Self-Hosted: Local Vision Models | Air-Gapped Perimeter | Zero External Calls
 services:
   openocr-api:
     image: openocr/api:1.0.0
@@ -50,11 +67,7 @@ services:
       - PROVIDER=ollama
       - OLLAMA_BASE_URL=http://ollama:11434/v1
       - OLLAMA_MODEL=qwen2.5vl
-    depends_on:
-      - postgres
-      - redis
-      - minio
-      - ollama
+    depends_on: [postgres, redis, minio, ollama]
 
   openocr-worker:
     image: openocr/worker:1.0.0
@@ -66,22 +79,16 @@ services:
       - OLLAMA_BASE_URL=http://ollama:11434/v1
       - OLLAMA_MODEL=qwen2.5vl
       - REDIS_URL=redis://redis:6379/0
-    depends_on:
-      - ollama
-    # Strict Air-Gap: Worker has zero egress permissions
-    security_opt:
-      - no-new-privileges:true
+    depends_on: [ollama]
+    security_opt: [no-new-privileges:true]
     read_only: true
-    tmpfs:
-      - /tmp:size=2G
+    tmpfs: ["/tmp:size=2G"]
 
   ollama:
     image: ollama/ollama:latest
     restart: unless-stopped
-    volumes:
-      - ollama_models:/root/.ollama
-    ports:
-      - "11434:11434"
+    volumes: [ollama_models:/root/.ollama]
+    ports: ["11434:11434"]
 
 volumes:
   ollama_models:`;
@@ -89,7 +96,6 @@ volumes:
   const HELM_SNIPPET = `helm repo add openocr https://charts.openocr.io
 helm repo update
 
-# Install Air-Gapped OpenOCR Cluster with Local Ollama Inference
 helm install openocr-cluster openocr/openocr \\
   --namespace openocr --create-namespace \\
   --set global.selfHosted=true \\
@@ -99,179 +105,134 @@ helm install openocr-cluster openocr/openocr \\
   --set worker.resources.requests.memory="4Gi" \\
   --set networkPolicy.egress.enabled=false`;
 
-  const handleInquirySubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setInquirySubmitted(true);
+  const breadcrumbJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
+      { "@type": "ListItem", position: 2, name: "Self-Hosted", item: `${SITE_URL}/self-hosted` },
+    ],
+  };
+
+  const faqJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: SELF_HOSTED_FAQS.map((f) => ({
+      "@type": "Question",
+      name: f.q,
+      acceptedAnswer: { "@type": "Answer", text: f.a },
+    })),
   };
 
   return (
     <div className="min-h-screen bg-[var(--surface-base)] text-[var(--ink-primary)] transition-colors">
       <Header />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+      />
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-12">
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-10">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--line-strong)] pb-4">
-          <div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--line-strong)] pb-5">
+          <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="font-mono text-xs text-[var(--signal)] font-bold tracking-wider uppercase">
                 Self-Hosted Solution
               </span>
-              <Badge variant="outline">AIR-GAPPED ARCHITECTURE</Badge>
+              <Badge variant="outline">ZERO EGRESS</Badge>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-serif font-bold text-[var(--ink-primary)] tracking-tight mt-1">
-              On-Premises & Air-Gapped Deployment
+            <h1 className="text-2xl sm:text-3xl font-serif font-bold text-[var(--ink-primary)] tracking-tight">
+              On-Premises &amp; Air-Gapped Deployment
             </h1>
-            <p className="text-xs sm:text-sm text-[var(--ink-secondary)] mt-0.5">
-              Run OpenOCR completely within your sovereign infrastructure. Zero telemetry, zero external egress.
+            <p data-aeo-answer="true" className="text-xs sm:text-sm text-[var(--ink-secondary)]">
+              Run OpenOCR inside your VPC via Docker Compose or Helm with PostgreSQL, Redis, MinIO, and local Ollama models—zero external calls.
             </p>
           </div>
 
-          <a href="#inquiry">
+          <a href="#inquiry" className="shrink-0">
             <Button variant="primary" size="sm" rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
-              Request Deployment Kit
+              Request Air-Gap Kit
             </Button>
           </a>
         </div>
 
-        {/* Signature Element: Interactive Architecture Schematic Diagram */}
-        <section className="p-6 border border-[var(--line-strong)] rounded-sm bg-[var(--surface-base)] shadow-card relative registration-mark registration-mark-tl registration-mark-tr registration-mark-bl registration-mark-br space-y-6">
-          <div className="flex items-center justify-between border-b border-[var(--line-hairline)] pb-3">
-            <div>
-              <h2 className="text-base font-mono font-bold uppercase tracking-wider text-[var(--ink-primary)] flex items-center gap-2">
-                <Network className="w-4 h-4 text-[var(--signal)]" />
-                Air-Gap Boundary Schematic
-              </h2>
-              <p className="text-xs text-[var(--ink-secondary)]">
-                Every component runs inside your private VPC perimeter. No arrows cross the boundary.
+        {/* Stack Overview */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[var(--ink-secondary)] flex items-center gap-2">
+              <Lock className="w-3.5 h-3.5 text-[#3ad389]" />
+              Air-Gapped Stack Components
+            </h2>
+            <span className="text-[11px] font-mono text-[#3ad389]">100% In-VPC Egress Lock</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {STACK_COMPONENTS.map((comp) => {
+              const Icon = comp.icon;
+              return (
+                <div
+                  key={comp.name}
+                  className="p-4 border border-[var(--line-strong)] rounded-[10px] bg-[var(--surface-subtle)] space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <Icon className="w-4 h-4 text-[var(--signal)]" />
+                    <span className="text-[10px] font-mono text-[var(--ink-muted)]">{comp.spec}</span>
+                  </div>
+                  <div className="font-serif font-bold text-sm text-[var(--ink-primary)]">
+                    {comp.name}
+                  </div>
+                  <div className="text-xs text-[var(--ink-secondary)]">{comp.role}</div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Hardware Profiles */}
+        <section className="space-y-3">
+          <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
+            Hardware Profiles
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="p-4 border border-[var(--line-strong)] rounded-[10px] bg-[var(--surface-base)] space-y-1.5">
+              <span className="font-mono text-[11px] font-bold text-[var(--signal)] uppercase">Departmental</span>
+              <div className="font-serif text-lg font-bold">Up to 50 pages / min</div>
+              <p className="text-xs font-mono text-[var(--ink-secondary)]">
+                4 CPU Cores • 8 GB RAM • 50 GB NVMe
               </p>
             </div>
-            <span className="archival-stamp text-[var(--semantic-success)]">ZERO OUTBOUND EGRESS</span>
-          </div>
 
-          {/* Schematic Canvas Box */}
-          <div
-            className="p-6 border-2 border-dashed border-[var(--line-strong)] rounded-sm bg-[var(--surface-sunken)] space-y-6 relative overflow-hidden"
-            role="region"
-            aria-label="Air-Gap Architecture Boundary Diagram"
-          >
-            {/* The Air-Gap Perimeter Boundary Banner */}
-            <div className="flex items-center justify-between px-3 py-1 bg-[var(--semantic-error-subtle)] border border-[var(--semantic-error)] rounded-sm font-mono text-xs text-[var(--semantic-error)] font-bold">
-              <span>AIR-GAP PERIMETER BOUNDARY: STRICT ZERO EGRESS ENFORCED</span>
-              <span>NO OUTBOUND ARROWS</span>
-            </div>
-
-            {/* Architecture Node Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="p-4 border border-[var(--line-strong)] bg-[var(--surface-base)] rounded-sm space-y-2">
-                <div className="flex items-center gap-2 font-mono font-bold text-xs text-[var(--ink-primary)]">
-                  <Server className="w-4 h-4 text-[var(--signal)]" />
-                  <span>FastAPI Gateway</span>
-                </div>
-                <p className="text-[11px] text-[var(--ink-secondary)] leading-relaxed">
-                  Ingests signed uploads, performs magic-byte validation, and enqueues tasks to Redis. Non-root user.
-                </p>
-                <div className="text-[10px] font-mono text-[var(--ink-muted)]">Footprint: 1 Core • 512MB RAM</div>
-              </div>
-
-              <div className="p-4 border border-[var(--line-strong)] bg-[var(--surface-base)] rounded-sm space-y-2">
-                <div className="flex items-center gap-2 font-mono font-bold text-xs text-[var(--ink-primary)]">
-                  <Cpu className="w-4 h-4 text-[var(--signal)]" />
-                  <span>Docling / RapidOCR Worker</span>
-                </div>
-                <p className="text-[11px] text-[var(--ink-secondary)] leading-relaxed">
-                  Pure CPU layout parsing and bounding box discovery. Read-only root filesystem with isolated /tmpfs.
-                </p>
-                <div className="text-[10px] font-mono text-[var(--ink-muted)]">Footprint: 2 Cores • 2GB RAM</div>
-              </div>
-
-              <div className="p-4 border border-[var(--line-strong)] bg-[var(--surface-base)] rounded-sm space-y-2">
-                <div className="flex items-center gap-2 font-mono font-bold text-xs text-[var(--ink-primary)]">
-                  <Database className="w-4 h-4 text-[var(--signal)]" />
-                  <span>Local LLM (Ollama / vLLM)</span>
-                </div>
-                <p className="text-[11px] text-[var(--ink-secondary)] leading-relaxed">
-                  Local neural model executing structured field extraction. Zero cloud API keys or telemetry.
-                </p>
-                <div className="text-[10px] font-mono text-[var(--ink-muted)]">CPU or Local GPU Supported</div>
-              </div>
-            </div>
-
-            {/* Internal Storage Nodes */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-[var(--line-hairline)]">
-              <div className="p-3 border border-[var(--line-hairline)] bg-[var(--surface-base)] rounded-sm flex items-center justify-between font-mono text-xs">
-                <div className="flex items-center gap-2">
-                  <HardDrive className="w-4 h-4 text-[var(--ink-muted)]" />
-                  <span className="font-bold text-[var(--ink-primary)]">PostgreSQL 16 & MinIO S3</span>
-                </div>
-                <span className="text-[11px] text-[var(--ink-muted)]">Encrypted at Rest</span>
-              </div>
-
-              <div className="p-3 border border-[var(--line-hairline)] bg-[var(--surface-base)] rounded-sm flex items-center justify-between font-mono text-xs">
-                <div className="flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-[var(--semantic-success)]" />
-                  <span className="font-bold text-[var(--ink-primary)]">Local Redis 7 Streams</span>
-                </div>
-                <span className="text-[11px] text-[var(--semantic-success)] font-bold">100% Offline Task Queue</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Hardware Specifications Matrix */}
-        <section className="space-y-4">
-          <div className="space-y-1">
-            <h2 className="text-base font-mono font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
-              Infrastructure Sizing & Hardware Specs
-            </h2>
-            <p className="text-xs text-[var(--ink-muted)]">
-              Deterministic resource profiles tested across Linux (RHEL, Ubuntu, Debian) and Kubernetes.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-4 border border-[var(--line-strong)] rounded-sm bg-[var(--surface-base)] space-y-2 shadow-card">
-              <span className="font-mono text-xs font-bold text-[var(--signal)] uppercase">Tier 1: Departmental</span>
-              <div className="font-serif text-lg font-bold text-[var(--ink-primary)]">Up to 50 Pages / Min</div>
-              <ul className="text-xs font-mono space-y-1 text-[var(--ink-secondary)]">
-                <li>• 4 CPU Cores (x86_64 / ARM64)</li>
-                <li>• 8GB System Memory</li>
-                <li>• 50GB NVMe SSD Storage</li>
-                <li>• Pure CPU Execution</li>
-              </ul>
-            </div>
-
-            <div className="p-4 border-2 border-[var(--signal)] rounded-sm bg-[var(--surface-base)] space-y-2 shadow-card ring-1 ring-[var(--signal)]">
+            <div className="p-4 border-2 border-[var(--signal)] rounded-[10px] bg-[var(--surface-base)] space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-xs font-bold text-[var(--signal)] uppercase">Tier 2: Production</span>
+                <span className="font-mono text-[11px] font-bold text-[var(--signal)] uppercase">Production</span>
                 <Badge variant="signal" className="text-[10px]">RECOMMENDED</Badge>
               </div>
-              <div className="font-serif text-lg font-bold text-[var(--ink-primary)]">Up to 250 Pages / Min</div>
-              <ul className="text-xs font-mono space-y-1 text-[var(--ink-secondary)]">
-                <li>• 16 CPU Cores</li>
-                <li>• 32GB System Memory</li>
-                <li>• 200GB NVMe SSD Storage</li>
-                <li>• Optional NVIDIA T4 / A10 GPU</li>
-              </ul>
+              <div className="font-serif text-lg font-bold">Up to 250 pages / min</div>
+              <p className="text-xs font-mono text-[var(--ink-secondary)]">
+                16 CPU Cores • 32 GB RAM • Optional T4/A10 GPU
+              </p>
             </div>
 
-            <div className="p-4 border border-[var(--line-strong)] rounded-sm bg-[var(--surface-base)] space-y-2 shadow-card">
-              <span className="font-mono text-xs font-bold text-[var(--ink-muted)] uppercase">Tier 3: Enterprise Cluster</span>
-              <div className="font-serif text-lg font-bold text-[var(--ink-primary)]">1,000+ Pages / Min</div>
-              <ul className="text-xs font-mono space-y-1 text-[var(--ink-secondary)]">
-                <li>• Multi-Node Kubernetes (Helm)</li>
-                <li>• 64+ CPU Cores distributed</li>
-                <li>• High-Availability MinIO + Postgres</li>
-                <li>• Auto-scaling Worker Pods</li>
-              </ul>
+            <div className="p-4 border border-[var(--line-strong)] rounded-[10px] bg-[var(--surface-base)] space-y-1.5">
+              <span className="font-mono text-[11px] font-bold text-[var(--ink-muted)] uppercase">Enterprise Cluster</span>
+              <div className="font-serif text-lg font-bold">1,000+ pages / min</div>
+              <p className="text-xs font-mono text-[var(--ink-secondary)]">
+                Helm Autoscale • 64+ vCPU • HA MinIO &amp; Postgres
+              </p>
             </div>
           </div>
         </section>
 
-        {/* Deployment Orchestration Snippets */}
-        <section className="space-y-4">
-          <div className="flex items-center justify-between border-b border-[var(--line-hairline)] pb-2">
-            <h2 className="text-base font-mono font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
-              Distribution Packages
+        {/* Compose / Helm Snippets */}
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line-hairline)] pb-2">
+            <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
+              Deployment Manifests
             </h2>
             <div className="flex items-center gap-1 font-mono text-xs">
               <button
@@ -307,24 +268,53 @@ helm install openocr-cluster openocr/openocr \\
           />
         </section>
 
-        {/* Validated Air-Gap Kit Inquiry Form */}
-        <section id="inquiry" className="p-6 border border-[var(--line-strong)] rounded-sm bg-[var(--surface-subtle)] space-y-5">
+        {/* Expandable FAQs */}
+        <section className="space-y-3">
+          <h2 className="font-serif text-xl font-bold text-[var(--ink-primary)]">
+            Self-Hosted Questions
+          </h2>
+          <div className="space-y-2">
+            {SELF_HOSTED_FAQS.map((item) => (
+              <details
+                key={item.q}
+                className="group rounded-[8px] border border-[var(--line-strong)] bg-[var(--surface-subtle)] overflow-hidden"
+              >
+                <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-[13px] font-medium text-[var(--ink-primary)] hover:text-[var(--signal)] transition-colors select-none">
+                  <span>{item.q}</span>
+                  <ChevronDown className="w-4 h-4 text-[var(--ink-muted)] shrink-0 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="px-4 pb-3.5 pt-2 border-t border-[var(--line-hairline)] text-xs text-[var(--ink-secondary)] leading-relaxed">
+                  {item.a}
+                </div>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        {/* Kit Request Form */}
+        <section id="inquiry" className="p-5 sm:p-6 border border-[var(--line-strong)] rounded-[10px] bg-[var(--surface-subtle)] space-y-4">
           <div className="space-y-1">
             <h2 className="font-serif text-xl font-bold text-[var(--ink-primary)]">
-              Request Air-Gap Deployment Kit & Enterprise License
+              Request Offline Evaluation Kit
             </h2>
-            <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
-              Our engineering team provides signed container images, offline model weights, and custom helm charts for sovereign defense, banking, and government clusters.
+            <p className="text-xs text-[var(--ink-secondary)]">
+              Get signed containers, local model bundles, and Helm charts for regulated VPCs.
             </p>
           </div>
 
           {inquirySubmitted ? (
             <div className="p-4 bg-[var(--semantic-success-subtle)] border border-[var(--semantic-success)] rounded-sm text-xs text-[var(--semantic-success)] flex items-center gap-2 font-mono">
               <Check className="w-5 h-5 shrink-0" />
-              <span>Inquiry received. A senior infrastructure field engineer will reach out to {inquiryEmail} within 2 business hours.</span>
+              <span>Request logged for {inquiryEmail}. Our deployment team will follow up within 2 business hours.</span>
             </div>
           ) : (
-            <form onSubmit={handleInquirySubmit} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setInquirySubmitted(true);
+              }}
+              className="grid grid-cols-1 sm:grid-cols-3 gap-4"
+            >
               <Input
                 label="Full Name"
                 required
@@ -333,23 +323,23 @@ helm install openocr-cluster openocr/openocr \\
                 onChange={(e) => setInquiryName(e.target.value)}
               />
               <Input
-                label="Organization / Agency"
+                label="Organization"
                 required
-                placeholder="National Archive & Logistics"
+                placeholder="Acme Financial Corp"
                 value={inquiryOrg}
                 onChange={(e) => setInquiryOrg(e.target.value)}
               />
               <Input
-                label="Enterprise Email"
+                label="Work Email"
                 type="email"
                 required
-                placeholder="vance@agency.gov"
+                placeholder="name@company.com"
                 value={inquiryEmail}
                 onChange={(e) => setInquiryEmail(e.target.value)}
               />
-              <div className="sm:col-span-3 pt-2">
+              <div className="sm:col-span-3 pt-1">
                 <Button type="submit" variant="primary" size="md" rightIcon={<ArrowRight className="w-4 h-4" />}>
-                  Dispatch Air-Gap Evaluation Kit Request
+                  Request Air-Gap Kit
                 </Button>
               </div>
             </form>

@@ -54,52 +54,55 @@ export default function SolutionsHubPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(itemListJsonLd) }}
       />
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-10">
-        <div className="space-y-4">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
+        <div className="space-y-3 border-b border-[var(--line-hairline)] pb-6">
           <div className="text-xs font-mono uppercase tracking-widest text-[var(--signal)] font-bold">
-            Zero-Template Extraction Catalog // openocr.pro
+            Extraction Workflows // openocr.pro
           </div>
-          <h1 className="font-serif text-3xl sm:text-5xl font-bold tracking-tight">
+          <h1 className="font-serif text-2xl sm:text-4xl font-bold tracking-tight">
             Structured Document Extraction Solutions
           </h1>
-          <p data-aeo-answer="true" className="text-base text-[var(--ink-secondary)] max-w-3xl leading-relaxed">
-            OpenOCR turns unstructured PDFs, scans, and photos into strictly typed JSON, Markdown,
-            and CSV tables with built-in mathematical reconciliation across finance, retail, KYC, and
-            knowledge-base workflows.
+          <p data-aeo-answer="true" className="text-xs sm:text-sm text-[var(--ink-secondary)] max-w-2xl">
+            Turn invoices, bank statements, receipts, passports, IDs, and PDFs into schema-validated JSON, CSV, and Markdown with deterministic math checks.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {SOLUTIONS_CATALOG.map((sol) => (
             <Link
               key={sol.slug}
               href={`/solutions/${sol.slug}`}
-              className="group p-5 rounded-[6px] border border-[var(--line-strong)] hover:border-[var(--signal)] bg-[var(--surface-subtle)] flex flex-col justify-between gap-4 transition-colors"
+              className="group p-5 rounded-[10px] border border-[var(--line-strong)] hover:border-[var(--signal)] bg-[var(--surface-subtle)] flex flex-col justify-between gap-4 transition-colors"
             >
-              <div className="space-y-2.5">
-                <div className="text-[11px] font-mono uppercase tracking-wider text-[var(--ink-muted)]">
+              <div className="space-y-2">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--ink-muted)]">
                   {sol.categoryLabel}
                 </div>
-                <h2 className="font-serif text-xl font-bold group-hover:text-[var(--signal)] transition-colors">
+                <h2 className="font-serif text-lg font-bold group-hover:text-[var(--signal)] transition-colors">
                   {sol.shortTitle}
                 </h2>
-                <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
-                  {sol.directAnswer}
+                <p className="text-xs text-[var(--ink-secondary)] leading-relaxed line-clamp-2">
+                  {sol.metaDescription}
                 </p>
-                <div className="pt-2 flex flex-wrap gap-1.5">
-                  {sol.extractedFields.slice(0, 5).map((f) => (
+                <div className="pt-1.5 flex flex-wrap items-center gap-1.5">
+                  {sol.extractedFields.slice(0, 3).map((f) => (
                     <span
                       key={f}
-                      className="text-[11px] font-mono px-2 py-0.5 rounded bg-[var(--surface-base)] border border-[var(--line-hairline)] text-[var(--ink-muted)]"
+                      className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--surface-base)] border border-[var(--line-hairline)] text-[var(--ink-muted)]"
                     >
                       {f}
                     </span>
                   ))}
+                  {sol.extractedFields.length > 3 && (
+                    <span className="text-[10px] font-mono text-[var(--ink-muted)]">
+                      +{sol.extractedFields.length - 3} more
+                    </span>
+                  )}
                 </div>
               </div>
               <div className="flex items-center justify-between pt-3 border-t border-[var(--line-hairline)] text-xs font-mono text-[var(--signal)]">
                 <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Verified Schema
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Validated Schema
                 </span>
                 <span className="inline-flex items-center gap-1">
                   Open Guide <ArrowRight className="w-3.5 h-3.5" />
@@ -109,11 +112,11 @@ export default function SolutionsHubPage() {
           ))}
         </div>
 
-        <div className="p-6 rounded-[6px] border border-[var(--line-strong)] bg-[var(--surface-subtle)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="p-5 rounded-[10px] border border-[var(--line-strong)] bg-[var(--surface-subtle)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <h2 className="font-serif text-xl font-bold">Ready to test your own document?</h2>
-            <p className="text-sm text-[var(--ink-secondary)]">
-              Upload any invoice, bank statement, receipt, or multi-page PDF directly in Light Table Studio.
+            <h2 className="font-serif text-lg font-bold">Test your document now</h2>
+            <p className="text-xs text-[var(--ink-secondary)]">
+              Upload any invoice, statement, receipt, or PDF in Light Table Studio.
             </p>
           </div>
           <div className="flex items-center gap-3 shrink-0">

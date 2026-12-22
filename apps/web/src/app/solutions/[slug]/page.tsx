@@ -5,7 +5,7 @@ import { Header } from "@/components/Header";
 import { CodeBlock } from "@/components/ui/CodeBlock";
 import { getSolutionBySlug, SOLUTIONS_CATALOG } from "@/lib/solutionsCatalog";
 import { buildPageMetadata, SITE_URL } from "@/lib/seo";
-import { ArrowRight, CheckCircle2, ShieldCheck } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronDown, ShieldCheck } from "lucide-react";
 
 export function generateStaticParams() {
   return SOLUTIONS_CATALOG.map((s) => ({ slug: s.slug }));
@@ -113,7 +113,7 @@ export default async function SolutionDetailPage({
         dangerouslySetInnerHTML={{ __html: JSON.stringify(articleJsonLd) }}
       />
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-10 space-y-10">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
         {/* Breadcrumb */}
         <nav aria-label="Breadcrumb" className="text-xs font-mono text-[var(--ink-muted)] flex items-center gap-2">
           <Link href="/" className="hover:text-[var(--ink-primary)]">Home</Link>
@@ -123,20 +123,20 @@ export default async function SolutionDetailPage({
           <span className="text-[var(--signal)]">{spec.shortTitle}</span>
         </nav>
 
-        {/* Hero & AEO Direct Answer Box */}
+        {/* Hero & Direct Answer Summary */}
         <header className="space-y-4">
           <div className="text-xs font-mono uppercase tracking-widest text-[var(--signal)] font-bold">
             {spec.categoryLabel}
           </div>
-          <h1 className="font-serif text-3xl sm:text-5xl font-bold tracking-tight leading-tight">
+          <h1 className="font-serif text-2xl sm:text-4xl font-bold tracking-tight leading-tight">
             {spec.h1}
           </h1>
 
-          <div className="p-5 rounded-[6px] border border-[var(--line-strong)] bg-[var(--surface-subtle)] space-y-2">
-            <h2 className="font-serif text-base font-bold text-[var(--ink-primary)]">
+          <div className="p-4 rounded-[10px] border border-[var(--line-strong)] bg-[var(--surface-subtle)] space-y-1.5">
+            <h2 className="font-serif text-sm font-bold text-[var(--ink-primary)]">
               {spec.definitionQuestion}
             </h2>
-            <p data-aeo-answer="true" className="text-sm sm:text-base text-[var(--ink-secondary)] leading-relaxed">
+            <p data-aeo-answer="true" className="text-xs sm:text-sm text-[var(--ink-secondary)] leading-relaxed">
               {spec.directAnswer}
             </p>
           </div>
@@ -144,41 +144,41 @@ export default async function SolutionDetailPage({
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link
               href="/"
-              className="px-4 py-2.5 rounded-[6px] bg-[var(--signal)] text-white font-mono text-xs font-bold hover:opacity-90 inline-flex items-center gap-1.5"
+              className="px-4 py-2 rounded-[6px] bg-[var(--signal)] text-white font-mono text-xs font-bold hover:opacity-90 inline-flex items-center gap-1.5"
             >
               Try {spec.shortTitle} Live <ArrowRight className="w-3.5 h-3.5" />
             </Link>
             <Link
               href="/api"
-              className="px-4 py-2.5 rounded-[6px] border border-[var(--line-strong)] font-mono text-xs font-bold hover:bg-[var(--surface-subtle)]"
+              className="px-4 py-2 rounded-[6px] border border-[var(--line-strong)] font-mono text-xs font-bold hover:bg-[var(--surface-subtle)]"
             >
-              Generate API Key
+              Get API Key
             </Link>
             <Link
               href="/pricing"
-              className="px-4 py-2.5 rounded-[6px] border border-[var(--line-hairline)] font-mono text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              className="px-4 py-2 rounded-[6px] border border-[var(--line-hairline)] font-mono text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
             >
               Pricing ($0.001/page)
             </Link>
           </div>
         </header>
 
-        {/* 3-Step Extraction Workflow */}
-        <section className="space-y-4">
-          <h2 className="font-serif text-2xl font-bold">
+        {/* 3-Step Extraction Pipeline */}
+        <section className="space-y-3">
+          <h2 className="font-serif text-xl font-bold">
             How OpenOCR Processes {spec.shortTitle}
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {spec.howItWorksSteps.map((step, i) => (
               <div
                 key={step.name}
-                className="p-4 rounded-[6px] border border-[var(--line-hairline)] bg-[var(--surface-subtle)] space-y-2"
+                className="p-4 rounded-[10px] border border-[var(--line-hairline)] bg-[var(--surface-subtle)] space-y-1.5"
               >
                 <div className="text-xs font-mono font-bold text-[var(--signal)]">
                   0{i + 1}
                 </div>
-                <h3 className="font-serif text-base font-bold">{step.name}</h3>
-                <p className="text-xs sm:text-sm text-[var(--ink-secondary)] leading-relaxed">
+                <h3 className="font-serif text-sm font-bold">{step.name}</h3>
+                <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
                   {step.text}
                 </p>
               </div>
@@ -187,16 +187,16 @@ export default async function SolutionDetailPage({
         </section>
 
         {/* Extracted Fields + Deterministic Rule */}
-        <section className="space-y-4">
-          <h2 className="font-serif text-2xl font-bold">
-            Schema Fields &amp; Deterministic Validation
+        <section className="space-y-3">
+          <h2 className="font-serif text-xl font-bold">
+            Schema Fields &amp; Validation
           </h2>
-          <div className="p-5 rounded-[6px] border border-[var(--line-strong)] bg-[var(--surface-subtle)] space-y-4">
-            <div className="flex flex-wrap gap-2">
+          <div className="p-4 rounded-[10px] border border-[var(--line-strong)] bg-[var(--surface-subtle)] space-y-3">
+            <div className="flex flex-wrap gap-1.5">
               {spec.extractedFields.map((field) => (
                 <span
                   key={field}
-                  className="inline-flex items-center gap-1.5 text-xs font-mono px-2.5 py-1 rounded bg-[var(--surface-base)] border border-[var(--line-hairline)]"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-mono px-2.5 py-1 rounded bg-[var(--surface-base)] border border-[var(--line-hairline)]"
                 >
                   <CheckCircle2 className="w-3 h-3 text-emerald-500" />
                   {field}
@@ -206,7 +206,7 @@ export default async function SolutionDetailPage({
             <div className="pt-3 border-t border-[var(--line-hairline)] flex items-start gap-2 text-xs font-mono text-[var(--ink-secondary)]">
               <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
               <span>
-                <strong className="text-[var(--ink-primary)]">Validation Invariant:</strong>{" "}
+                <strong className="text-[var(--ink-primary)]">Rule:</strong>{" "}
                 {spec.validationRule}
               </span>
             </div>
@@ -215,30 +215,35 @@ export default async function SolutionDetailPage({
 
         {/* Sample Request & Response */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div className="space-y-2">
+          <div className="space-y-2 min-w-0">
             <h2 className="font-serif text-lg font-bold">REST API Quickstart</h2>
             <CodeBlock code={spec.curlExample} language="bash" filename="curl.sh" />
           </div>
-          <div className="space-y-2">
+          <div className="space-y-2 min-w-0">
             <h2 className="font-serif text-lg font-bold">Validated JSON Output</h2>
             <CodeBlock code={spec.sampleJson} language="json" filename="response.json" />
           </div>
         </section>
 
-        {/* FAQ */}
-        <section className="space-y-4">
-          <h2 className="font-serif text-2xl font-bold">
+        {/* Expandable FAQs */}
+        <section className="space-y-3">
+          <h2 className="font-serif text-xl font-bold">
             Frequently Asked Questions
           </h2>
-          <div className="space-y-3">
+          <div className="space-y-2">
             {spec.faqs.map((faq) => (
-              <div
+              <details
                 key={faq.question}
-                className="p-4 rounded-[6px] border border-[var(--line-hairline)] bg-[var(--surface-subtle)] space-y-1.5"
+                className="group rounded-[8px] border border-[var(--line-strong)] bg-[var(--surface-subtle)] overflow-hidden"
               >
-                <h3 className="font-serif text-base font-bold">{faq.question}</h3>
-                <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">{faq.answer}</p>
-              </div>
+                <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-[13px] font-medium text-[var(--ink-primary)] hover:text-[var(--signal)] transition-colors select-none">
+                  <span>{faq.question}</span>
+                  <ChevronDown className="w-4 h-4 text-[var(--ink-muted)] shrink-0 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="px-4 pb-3.5 pt-2 border-t border-[var(--line-hairline)] text-xs text-[var(--ink-secondary)] leading-relaxed">
+                  {faq.answer}
+                </div>
+              </details>
             ))}
           </div>
         </section>
