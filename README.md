@@ -1,5 +1,7 @@
 # OpenOCR: Universal Zero-Selection Document Extraction Platform
 
+**Live Studio & API:** [https://openocr.pro](https://openocr.pro) · [API Docs](https://openocr.pro/docs) · [Workflows](https://openocr.pro/solutions) · [Support](https://support.openocr.pro)
+
 OpenOCR is a developer-first OCR and document intelligence platform. Drop **any** document or image (PDF, PNG, JPG, WEBP, TIFF, DOCX) and get structured key details, layout blocks with pixel-accurate bounding boxes, parsed tables, and clean markdown—**with zero document type selection**, powered by **OmniRoute vision models** and lightweight `pypdfium2` rendering.
 
 ---
